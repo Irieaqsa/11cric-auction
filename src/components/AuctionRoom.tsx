@@ -51,6 +51,8 @@ interface Props {
   countries: string[];
   preBids: PreBidWatch[];
   reactions: FloatingReaction[];
+  socketConnected: boolean;
+  actionError?: string;
   onLeave: () => void;
   onUpdateSettings: (patch: Partial<RoomSettings>) => void;
   onAddBot: () => void;
@@ -82,6 +84,8 @@ export const AuctionRoom: React.FC<Props> = ({
   countries,
   preBids,
   reactions,
+  socketConnected,
+  actionError,
   onLeave,
   onUpdateSettings,
   onAddBot,
@@ -268,6 +272,16 @@ export const AuctionRoom: React.FC<Props> = ({
                 <span className="rounded-md border border-[#2c303a] bg-[#181a20] px-2 py-0.5 text-[11px] text-zinc-300 font-mono-num">
                   Rd {room.roundNumber} · {Math.max(0, room.currentIndex + 1)}/{room.totalPoolCount.toLocaleString()}
                 </span>
+                <span
+                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-bold ${
+                    socketConnected
+                      ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
+                      : 'border-rose-500/40 bg-rose-500/15 text-rose-300'
+                  }`}
+                >
+                  <span className={`h-1.5 w-1.5 rounded-full ${socketConnected ? 'bg-emerald-400' : 'bg-rose-400 animate-pulse'}`} />
+                  {socketConnected ? 'Live' : 'Reconnecting'}
+                </span>
               </div>
             </div>
           </div>
@@ -318,6 +332,13 @@ export const AuctionRoom: React.FC<Props> = ({
       </header>
 
       {/* Main 3-Column Arena */}
+      {actionError && (
+        <div className="mx-auto mt-3 w-full max-w-[1440px] px-4">
+          <div className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-4 py-2.5 text-xs font-semibold text-rose-300">
+            {actionError}
+          </div>
+        </div>
+      )}
       <main className="mx-auto grid w-full max-w-[1440px] flex-1 grid-cols-1 gap-4 p-4 lg:grid-cols-12">
         {/* LEFT COLUMN: Franchises & Purses */}
         <section className="card-surface flex flex-col rounded-2xl lg:col-span-3">

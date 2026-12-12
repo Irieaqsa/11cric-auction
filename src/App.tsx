@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type {
   AuctionRoomState,
   CricketFormat,
@@ -27,6 +27,13 @@ export default function App() {
   const [reactions, setReactions] = useState<FloatingReaction[]>([]);
   const [scoutOpen, setScoutOpen] = useState(false);
   const [scoutFormat, setScoutFormat] = useState<CricketFormat>('T20I');
+  const [socketConnected, setSocketConnected] = useState(() => getSocket().connected);
+  const [actionError, setActionError] = useState('');
+
+  const roomRef = useRef<AuctionRoomState | null>(null);
+  useEffect(() => {
+    roomRef.current = room;
+  }, [room]);
 
   const urlJoinCode =
     new URLSearchParams(window.location.search).get('room')?.toUpperCase() || '';
@@ -70,23 +77,36 @@ export default function App() {
       }, 2200);
     };
 
+    const onConnect = () => {
+      setSocketConnected(true);
+      const active = roomRef.current;
+      const savedName = localStorage.getItem('cric11_name') || 'Manager';
+      const code = active?.roomCode || urlJoinCode;
+      if (code) {
+        socket.emit(
+          'room:join',
+          { roomCode: code, managerName: savedName, teamId: myTeamId },
+          (res: { ok: boolean; state?: AuctionRoomState }) => {
+            if (res?.ok && res.state) setRoom(res.state);
+          }
+        );
+      }
+    };
+    const onDisconnect = () => setSocketConnected(false);
+
+    socket.on('connect', onConnect);
+    socket.on('disconnect', onDisconnect);
     socket.on('room:state', onRoomState);
     socket.on('room:prebids', onPreBids);
     socket.on('room:reaction', onReaction);
 
-    // Auto-reconnect if URL has ?room=CODE and user already has a saved name
-    const savedName = localStorage.getItem('cric11_name');
-    if (urlJoinCode && savedName) {
-      socket.emit(
-        'room:join',
-        { roomCode: urlJoinCode, managerName: savedName, teamId: myTeamId },
-        (res: { ok: boolean; state?: AuctionRoomState }) => {
-          if (res?.ok && res.state) setRoom(res.state);
-        }
-      );
+    if (socket.connected) {
+      onConnect();
     }
 
     return () => {
+      socket.off('connect', onConnect);
+      socket.off('disconnect', onDisconnect);
       socket.off('room:state', onRoomState);
       socket.off('room:prebids', onPreBids);
       socket.off('room:reaction', onReaction);
@@ -96,10 +116,21 @@ export default function App() {
   const joinRoomSocket = (roomCode: string, managerName: string): Promise<void> => {
     return new Promise((resolve, reject) => {
       const socket = getSocket();
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          reject(new Error('Real-time connection timed out. Please refresh and try again.'));
+        }
+      }, 8000);
+
       socket.emit(
         'room:join',
         { roomCode, managerName, teamId: myTeamId },
         (res: { ok: boolean; state?: AuctionRoomState; error?: string }) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
           if (!res?.ok || !res.state) {
             reject(new Error(res?.error || 'Failed to join room'));
             return;
@@ -133,12 +164,21 @@ export default function App() {
     if (!res.ok || !json.state) {
       throw new Error(json.error || 'Could not create room');
     }
-    await joinRoomSocket(json.state.roomCode, payload.hostName);
+    setRoom(json.state);
+    const url = new URL(window.location.href);
+    url.searchParams.set('room', json.state.roomCode);
+    window.history.replaceState({}, '', url.toString());
+    try {
+      await joinRoomSocket(json.state.roomCode, payload.hostName);
+    } catch {
+      // Room is already created & rendered; socket auto-joins on connect
+    }
   };
 
   const handleLeave = () => {
     setRoom(null);
     setPreBids([]);
+    setActionError('');
     const url = new URL(window.location.href);
     url.searchParams.delete('room');
     window.history.replaceState({}, '', url.toString());
@@ -147,7 +187,18 @@ export default function App() {
 
   const emitRoomAction = (event: string, extra: Record<string, unknown> = {}) => {
     if (!room) return;
-    getSocket().emit(event, { roomCode: room.roomCode, teamId: myTeamId, ...extra });
+    setActionError('');
+    getSocket().emit(
+      event,
+      { roomCode: room.roomCode, teamId: myTeamId, ...extra },
+      (res?: { ok?: boolean; error?: string; state?: AuctionRoomState }) => {
+        if (res?.state) setRoom(res.state);
+        if (res && res.ok === false && res.error) {
+          setActionError(res.error);
+          setTimeout(() => setActionError(''), 4000);
+        }
+      }
+    );
   };
 
   const handlePlaceBid = (amount: number): Promise<string | null> => {
@@ -156,7 +207,8 @@ export default function App() {
       getSocket().emit(
         'auction:bid',
         { roomCode: room.roomCode, teamId: myTeamId, amount },
-        (res: { ok: boolean; error?: string }) => {
+        (res: { ok: boolean; error?: string; state?: AuctionRoomState }) => {
+          if (res?.state) setRoom(res.state);
           resolve(res?.ok ? null : res?.error || 'Bid rejected');
         }
       );
@@ -173,6 +225,8 @@ export default function App() {
         countries={countries}
         preBids={preBids}
         reactions={reactions}
+        socketConnected={socketConnected}
+        actionError={actionError}
         onLeave={handleLeave}
         onUpdateSettings={(settings) => emitRoomAction('room:update_settings', { settings })}
         onAddBot={() => emitRoomAction('room:add_bot')}

@@ -124,61 +124,95 @@ async function main() {
       ack?.({ ok: true, state: res.state });
     });
 
+    const ensureRoomMembership = (payload: { roomCode?: string; teamId?: string }) => {
+      const code = (payload?.roomCode || '').trim().toUpperCase();
+      if (code && activeRoomCode !== code) {
+        if (activeRoomCode) socket.leave(activeRoomCode);
+        activeRoomCode = code;
+        socket.join(code);
+      }
+      if (payload?.teamId && !activeTeamId) {
+        activeTeamId = payload.teamId;
+      }
+      return code;
+    };
+
+    const replyWithState = (code: string, res: { ok: boolean; error?: string }, ack?: Function) => {
+      if (res.ok && code) {
+        const state = getRoomState(code);
+        ack?.({ ...res, state });
+      } else {
+        ack?.(res);
+      }
+    };
+
     socket.on('room:update_settings', (payload, ack?: Function) => {
-      const res = updateRoomSettings(payload.roomCode, payload.teamId, payload.settings);
-      ack?.(res);
+      const code = ensureRoomMembership(payload);
+      replyWithState(code, updateRoomSettings(code, payload.teamId, payload.settings), ack);
     });
 
     socket.on('room:add_bot', (payload, ack?: Function) => {
-      ack?.(addBotTeam(payload.roomCode, payload.teamId));
+      const code = ensureRoomMembership(payload);
+      replyWithState(code, addBotTeam(code, payload.teamId), ack);
     });
 
     socket.on('room:remove_team', (payload, ack?: Function) => {
-      ack?.(removeTeam(payload.roomCode, payload.teamId, payload.targetTeamId));
+      const code = ensureRoomMembership(payload);
+      replyWithState(code, removeTeam(code, payload.teamId, payload.targetTeamId), ack);
     });
 
     socket.on('room:start', (payload, ack?: Function) => {
-      ack?.(startAuction(payload.roomCode, payload.teamId));
+      const code = ensureRoomMembership(payload);
+      replyWithState(code, startAuction(code, payload.teamId), ack);
     });
 
     socket.on('room:pause', (payload, ack?: Function) => {
-      ack?.(pauseAuction(payload.roomCode, payload.teamId));
+      const code = ensureRoomMembership(payload);
+      replyWithState(code, pauseAuction(code, payload.teamId), ack);
     });
 
     socket.on('room:resume', (payload, ack?: Function) => {
-      ack?.(resumeAuction(payload.roomCode, payload.teamId));
+      const code = ensureRoomMembership(payload);
+      replyWithState(code, resumeAuction(code, payload.teamId), ack);
     });
 
     socket.on('room:force_hammer', (payload, ack?: Function) => {
-      ack?.(forceHammerNow(payload.roomCode, payload.teamId));
+      const code = ensureRoomMembership(payload);
+      replyWithState(code, forceHammerNow(code, payload.teamId), ack);
     });
 
     socket.on('room:reauction_unsold', (payload, ack?: Function) => {
-      ack?.(reauctionUnsold(payload.roomCode, payload.teamId));
+      const code = ensureRoomMembership(payload);
+      replyWithState(code, reauctionUnsold(code, payload.teamId), ack);
     });
 
     socket.on('room:nominate', (payload, ack?: Function) => {
-      ack?.(nominatePlayer(payload.roomCode, payload.teamId, payload.playerId));
+      const code = ensureRoomMembership(payload);
+      replyWithState(code, nominatePlayer(code, payload.teamId, payload.playerId), ack);
     });
 
     socket.on('room:prebid', (payload, ack?: Function) => {
-      const res = setPreBidWatch(payload.roomCode, payload.teamId, payload.watch || null, payload.removePlayerId);
+      const code = ensureRoomMembership(payload);
+      const res = setPreBidWatch(code, payload.teamId, payload.watch || null, payload.removePlayerId);
       if (res.ok) {
-        socket.emit('room:prebids', getPreBidsForTeam(payload.roomCode, payload.teamId));
+        socket.emit('room:prebids', getPreBidsForTeam(code, payload.teamId));
       }
       ack?.(res);
     });
 
     socket.on('auction:bid', (payload, ack?: Function) => {
-      ack?.(placeBid(payload.roomCode, payload.teamId, Number(payload.amount)));
+      const code = ensureRoomMembership(payload);
+      replyWithState(code, placeBid(code, payload.teamId, Number(payload.amount)), ack);
     });
 
     socket.on('auction:pass', (payload, ack?: Function) => {
-      ack?.(passCurrentPlayer(payload.roomCode, payload.teamId));
+      const code = ensureRoomMembership(payload);
+      replyWithState(code, passCurrentPlayer(code, payload.teamId), ack);
     });
 
     socket.on('room:chat', (payload) => {
-      addChatMessage(payload.roomCode, payload.teamId, payload.text || '');
+      const code = ensureRoomMembership(payload);
+      addChatMessage(code, payload.teamId, payload.text || '');
     });
 
     socket.on('room:reaction', (payload: { roomCode: string; teamId: string; teamName: string; emoji: string }) => {
