@@ -245,6 +245,9 @@ export default function App() {
         onSendReaction={(emoji) =>
           emitRoomAction('room:reaction', { emoji, teamName: myTeam?.name || 'Manager' })
         }
+        onProposeTrade={(trade) => emitRoomAction('room:propose_trade', trade)}
+        onRespondTrade={(tradeId, accept) => emitRoomAction('room:respond_trade', { tradeId, accept })}
+        onCancelTrade={(tradeId) => emitRoomAction('room:cancel_trade', { tradeId })}
       />
     );
   }

@@ -7,6 +7,7 @@ import type { CricketFormat, PlayerRole, QualityTier } from '../shared/types.ts'
 import {
   addBotTeam,
   addChatMessage,
+  cancelTrade,
   createRoom,
   forceHammerNow,
   getPreBidsForTeam,
@@ -18,8 +19,10 @@ import {
   passCurrentPlayer,
   pauseAuction,
   placeBid,
+  proposeTrade,
   reauctionUnsold,
   removeTeam,
+  respondTrade,
   resumeAuction,
   setPreBidWatch,
   setRoomBroadcaster,
@@ -208,6 +211,32 @@ async function main() {
     socket.on('auction:pass', (payload, ack?: Function) => {
       const code = ensureRoomMembership(payload);
       replyWithState(code, passCurrentPlayer(code, payload.teamId), ack);
+    });
+
+    socket.on('room:propose_trade', (payload, ack?: Function) => {
+      const code = ensureRoomMembership(payload);
+      replyWithState(
+        code,
+        proposeTrade(code, payload.teamId, {
+          toTeamId: payload.toTeamId,
+          offeredPlayerIds: payload.offeredPlayerIds || [],
+          requestedPlayerIds: payload.requestedPlayerIds || [],
+          cashFromProposer: Number(payload.cashFromProposer || 0),
+          cashFromRecipient: Number(payload.cashFromRecipient || 0),
+          note: payload.note,
+        }),
+        ack
+      );
+    });
+
+    socket.on('room:respond_trade', (payload, ack?: Function) => {
+      const code = ensureRoomMembership(payload);
+      replyWithState(code, respondTrade(code, payload.teamId, payload.tradeId, Boolean(payload.accept)), ack);
+    });
+
+    socket.on('room:cancel_trade', (payload, ack?: Function) => {
+      const code = ensureRoomMembership(payload);
+      replyWithState(code, cancelTrade(code, payload.teamId, payload.tradeId), ack);
     });
 
     socket.on('room:chat', (payload) => {

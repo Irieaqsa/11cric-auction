@@ -9,8 +9,9 @@ import {
   RoomSettings,
   SoldPlayerRecord,
   TeamState,
+  TradeOffer,
 } from '../shared/types.ts';
-import { formatLakhs, getMaxAllowedBid, TEAM_COLORS } from '../shared/utils.ts';
+import { formatLakhs, getMaxAllowedBid, getPlayerStarBonus, TEAM_COLORS } from '../shared/utils.ts';
 import { buildAuctionPool, getPlayerById } from './playerStore.ts';
 
 interface InternalRoom {
@@ -161,6 +162,7 @@ export function createRoom(params: {
     hostTeamId: hostTeam.id,
     settings,
     stage: 'LOBBY',
+    pausedByTeamId: null,
     teams: [hostTeam],
     currentPlayer: null,
     currentIndex: -1,
@@ -175,6 +177,7 @@ export function createRoom(params: {
     bidHistory: [],
     soldHistory: [],
     unsoldPlayers: [],
+    tradeOffers: [],
     chat: [
       {
         id: makeId('sys'),
@@ -545,19 +548,39 @@ export function startAuction(roomCode: string, requesterId: string): { ok: boole
   return { ok: true };
 }
 
+export function canTeamPauseForTrade(room: InternalRoom, teamId: string): boolean {
+  const t = room.state.teams.find((x) => x.id === teamId);
+  if (!t) return false;
+  return t.squad.length >= room.state.settings.maxSquadSize && t.purseRemaining > 0;
+}
+
 export function pauseAuction(roomCode: string, requesterId: string): { ok: boolean; error?: string } {
   const room = rooms.get(roomCode.toUpperCase());
   if (!room) return { ok: false, error: 'Room not found' };
-  if (room.state.hostTeamId !== requesterId) return { ok: false, error: 'Only host can pause' };
+  const isHost = room.state.hostTeamId === requesterId;
+  const fullWithMoney = canTeamPauseForTrade(room, requesterId);
+  if (!isHost && !fullWithMoney) {
+    return {
+      ok: false,
+      error: 'Only host (or a franchise with full squad slots & purse remaining for trade) can pause.',
+    };
+  }
   const s = room.state;
   if (s.stage !== 'INITIAL_BIDDING' && s.stage !== 'LIVE_BIDDING') {
     return { ok: false, error: 'Cannot pause in current stage' };
   }
+  const team = s.teams.find((t) => t.id === requesterId);
   s.previousStage = s.stage;
   s.timerRemainingMs = s.timerEndsAt ? Math.max(1000, s.timerEndsAt - Date.now()) : s.settings.bidTimerSeconds * 1000;
   s.timerEndsAt = null;
   s.stage = 'PAUSED';
-  pushSystemChat(room, '⏸️ Auction paused by host.');
+  s.pausedByTeamId = requesterId;
+  pushSystemChat(
+    room,
+    fullWithMoney && !isHost
+      ? `⏸️ ${team?.name || 'Franchise'} paused the auction (slots full + purse available) to propose a Trade!`
+      : `⏸️ Auction paused by ${team?.name || 'Host'}.`
+  );
   broadcast(room);
   return { ok: true };
 }
@@ -565,11 +588,14 @@ export function pauseAuction(roomCode: string, requesterId: string): { ok: boole
 export function resumeAuction(roomCode: string, requesterId: string): { ok: boolean; error?: string } {
   const room = rooms.get(roomCode.toUpperCase());
   if (!room) return { ok: false, error: 'Room not found' };
-  if (room.state.hostTeamId !== requesterId) return { ok: false, error: 'Only host can resume' };
   const s = room.state;
+  if (s.hostTeamId !== requesterId && s.pausedByTeamId !== requesterId) {
+    return { ok: false, error: 'Only host or the team that paused for trade can resume.' };
+  }
   if (s.stage !== 'PAUSED') return { ok: false, error: 'Auction is not paused' };
   s.stage = s.previousStage || 'LIVE_BIDDING';
   s.timerEndsAt = Date.now() + Math.max(3000, s.timerRemainingMs);
+  s.pausedByTeamId = null;
   pushSystemChat(room, '▶️ Auction resumed.');
   broadcast(room);
   return { ok: true };
@@ -763,6 +789,253 @@ function finalizeCurrentPlayer(room: InternalRoom) {
   pushSystemChat(room, `❌ UNSOLD: ${player.name} (${formatLakhs(player.basePrice)} base).`);
   room.revealEndsAt = Date.now() + 1800;
   broadcast(room);
+}
+
+function executeTrade(room: InternalRoom, offer: TradeOffer): { ok: boolean; error?: string } {
+  const s = room.state;
+  const fromTeam = s.teams.find((t) => t.id === offer.fromTeamId);
+  const toTeam = s.teams.find((t) => t.id === offer.toTeamId);
+  if (!fromTeam || !toTeam) return { ok: false, error: 'One of the franchises is no longer in the room.' };
+
+  const offeredRecords = offer.offeredPlayerIds
+    .map((pid) => fromTeam.squad.find((r) => r.player.id === pid))
+    .filter((r): r is SoldPlayerRecord => Boolean(r));
+  const requestedRecords = offer.requestedPlayerIds
+    .map((pid) => toTeam.squad.find((r) => r.player.id === pid))
+    .filter((r): r is SoldPlayerRecord => Boolean(r));
+
+  if (
+    offeredRecords.length !== offer.offeredPlayerIds.length ||
+    requestedRecords.length !== offer.requestedPlayerIds.length
+  ) {
+    return { ok: false, error: 'Selected players are no longer owned by those franchises.' };
+  }
+
+  const newFromSize = fromTeam.squad.length - offeredRecords.length + requestedRecords.length;
+  const newToSize = toTeam.squad.length - requestedRecords.length + offeredRecords.length;
+  if (newFromSize > s.settings.maxSquadSize || newToSize > s.settings.maxSquadSize) {
+    return { ok: false, error: `Trade exceeds max squad size (${s.settings.maxSquadSize}).` };
+  }
+
+  const netCashToRecipient = offer.cashFromProposer - offer.cashFromRecipient;
+  const newFromPurse = fromTeam.purseRemaining - netCashToRecipient;
+  const newToPurse = toTeam.purseRemaining + netCashToRecipient;
+
+  const fromMinReserve =
+    s.stage === 'COMPLETED' ? 0 : Math.max(0, s.settings.minSquadSize - newFromSize) * 10;
+  const toMinReserve =
+    s.stage === 'COMPLETED' ? 0 : Math.max(0, s.settings.minSquadSize - newToSize) * 10;
+
+  if (newFromPurse < fromMinReserve) {
+    return {
+      ok: false,
+      error: `${fromTeam.name} lacks purse after reserving ₹10L per remaining mandatory slot.`,
+    };
+  }
+  if (newToPurse < toMinReserve) {
+    return {
+      ok: false,
+      error: `${toTeam.name} lacks purse after reserving ₹10L per remaining mandatory slot.`,
+    };
+  }
+
+  // Perform swap
+  const offeredSet = new Set(offer.offeredPlayerIds);
+  const requestedSet = new Set(offer.requestedPlayerIds);
+  fromTeam.squad = fromTeam.squad.filter((r) => !offeredSet.has(r.player.id));
+  toTeam.squad = toTeam.squad.filter((r) => !requestedSet.has(r.player.id));
+
+  for (const r of offeredRecords) {
+    toTeam.squad.push({ ...r, teamId: toTeam.id, teamName: toTeam.name });
+  }
+  for (const r of requestedRecords) {
+    fromTeam.squad.push({ ...r, teamId: fromTeam.id, teamName: fromTeam.name });
+  }
+
+  fromTeam.purseRemaining = newFromPurse;
+  toTeam.purseRemaining = newToPurse;
+  offer.status = 'ACCEPTED';
+
+  // Cancel any other pending offers involving swapped players
+  const allSwapped = new Set([...offer.offeredPlayerIds, ...offer.requestedPlayerIds]);
+  for (const other of s.tradeOffers) {
+    if (other.id !== offer.id && other.status === 'PENDING') {
+      if (
+        other.offeredPlayerIds.some((id) => allSwapped.has(id)) ||
+        other.requestedPlayerIds.some((id) => allSwapped.has(id))
+      ) {
+        other.status = 'CANCELLED';
+      }
+    }
+  }
+
+  const outNames = offeredRecords.map((r) => r.player.name).join(', ') || 'None';
+  const inNames = requestedRecords.map((r) => r.player.name).join(', ') || 'None';
+  const cashDesc =
+    netCashToRecipient > 0
+      ? ` + ${formatLakhs(netCashToRecipient)} to ${toTeam.name}`
+      : netCashToRecipient < 0
+        ? ` + ${formatLakhs(-netCashToRecipient)} to ${fromTeam.name}`
+        : '';
+
+  pushSystemChat(
+    room,
+    `🤝 TRADE COMPLETED! ${fromTeam.name} sent [${outNames}] ↔ ${toTeam.name} sent [${inNames}]${cashDesc}.`
+  );
+  broadcast(room);
+  return { ok: true };
+}
+
+function botShouldAcceptTrade(
+  bot: TeamState,
+  offeredToBot: SoldPlayerRecord[],
+  requestedFromBot: SoldPlayerRecord[],
+  netCashToBot: number
+): boolean {
+  const valOf = (records: SoldPlayerRecord[]) =>
+    records.reduce((acc, r) => acc + r.player.ovr * 5 + getPlayerStarBonus(r.player.ovr, r.player.tier), 0);
+
+  const incomingVal = valOf(offeredToBot) + netCashToBot * 0.65;
+  const outgoingVal = valOf(requestedFromBot);
+  return incomingVal >= outgoingVal * 0.95;
+}
+
+export function proposeTrade(
+  roomCode: string,
+  fromTeamId: string,
+  payload: {
+    toTeamId: string;
+    offeredPlayerIds: string[];
+    requestedPlayerIds: string[];
+    cashFromProposer: number;
+    cashFromRecipient: number;
+    note?: string;
+  }
+): { ok: boolean; error?: string } {
+  const room = rooms.get(roomCode.toUpperCase());
+  if (!room) return { ok: false, error: 'Room not found' };
+  const s = room.state;
+  if (s.stage !== 'PAUSED' && s.stage !== 'COMPLETED') {
+    return { ok: false, error: 'Pause the auction first before trading players.' };
+  }
+
+  const fromTeam = s.teams.find((t) => t.id === fromTeamId);
+  const toTeam = s.teams.find((t) => t.id === payload.toTeamId);
+  if (!fromTeam || !toTeam) return { ok: false, error: 'Invalid franchise selected.' };
+  if (fromTeam.id === toTeam.id) return { ok: false, error: 'Cannot trade with yourself.' };
+
+  const offeredIds = Array.from(new Set(payload.offeredPlayerIds || []));
+  const requestedIds = Array.from(new Set(payload.requestedPlayerIds || []));
+  if (offeredIds.length === 0 && requestedIds.length === 0) {
+    return { ok: false, error: 'Select at least one player to swap.' };
+  }
+
+  const cashFromProposer = Math.max(0, Math.round(Number(payload.cashFromProposer) || 0));
+  const cashFromRecipient = Math.max(0, Math.round(Number(payload.cashFromRecipient) || 0));
+
+  const offeredRecords = offeredIds
+    .map((pid) => fromTeam.squad.find((r) => r.player.id === pid))
+    .filter((r): r is SoldPlayerRecord => Boolean(r));
+  const requestedRecords = requestedIds
+    .map((pid) => toTeam.squad.find((r) => r.player.id === pid))
+    .filter((r): r is SoldPlayerRecord => Boolean(r));
+
+  if (offeredRecords.length !== offeredIds.length || requestedRecords.length !== requestedIds.length) {
+    return { ok: false, error: 'One or more selected players are not in the squads.' };
+  }
+
+  const newFromSize = fromTeam.squad.length - offeredRecords.length + requestedRecords.length;
+  const newToSize = toTeam.squad.length - requestedRecords.length + offeredRecords.length;
+  if (newFromSize > s.settings.maxSquadSize || newToSize > s.settings.maxSquadSize) {
+    return { ok: false, error: `Squad size cannot exceed ${s.settings.maxSquadSize}.` };
+  }
+
+  const netCashToRecipient = cashFromProposer - cashFromRecipient;
+  if (fromTeam.purseRemaining - netCashToRecipient < 0 || toTeam.purseRemaining + netCashToRecipient < 0) {
+    return { ok: false, error: 'Insufficient purse for the requested cash adjustment.' };
+  }
+
+  const offer: TradeOffer = {
+    id: makeId('trd'),
+    fromTeamId: fromTeam.id,
+    fromTeamName: fromTeam.name,
+    toTeamId: toTeam.id,
+    toTeamName: toTeam.name,
+    offeredPlayerIds: offeredIds,
+    requestedPlayerIds: requestedIds,
+    cashFromProposer,
+    cashFromRecipient,
+    status: 'PENDING',
+    createdAt: Date.now(),
+    note: payload.note?.trim().slice(0, 140),
+  };
+
+  s.tradeOffers.unshift(offer);
+  if (s.tradeOffers.length > 30) s.tradeOffers.pop();
+
+  if (toTeam.isBot) {
+    if (botShouldAcceptTrade(toTeam, offeredRecords, requestedRecords, netCashToRecipient)) {
+      return executeTrade(room, offer);
+    } else {
+      offer.status = 'REJECTED';
+      pushSystemChat(
+        room,
+        `🤖 ${toTeam.name} declined trade from ${fromTeam.name} (offer needs higher OVR return or more cash).`
+      );
+      broadcast(room);
+      return { ok: true };
+    }
+  }
+
+  pushSystemChat(
+    room,
+    `📩 ${fromTeam.name} sent a Trade Offer to ${toTeam.name}! Open the Trade Desk to review.`
+  );
+  broadcast(room);
+  return { ok: true };
+}
+
+export function respondTrade(
+  roomCode: string,
+  responderId: string,
+  tradeId: string,
+  accept: boolean
+): { ok: boolean; error?: string } {
+  const room = rooms.get(roomCode.toUpperCase());
+  if (!room) return { ok: false, error: 'Room not found' };
+  const s = room.state;
+  const offer = s.tradeOffers.find((o) => o.id === tradeId);
+  if (!offer) return { ok: false, error: 'Trade offer not found.' };
+  if (offer.toTeamId !== responderId) return { ok: false, error: 'Only the recipient can respond.' };
+  if (offer.status !== 'PENDING') return { ok: false, error: 'Trade offer is no longer pending.' };
+  if (s.stage !== 'PAUSED' && s.stage !== 'COMPLETED') {
+    return { ok: false, error: 'Pause the auction before completing a trade.' };
+  }
+
+  if (!accept) {
+    offer.status = 'REJECTED';
+    pushSystemChat(room, `❌ ${offer.toTeamName} rejected trade offer from ${offer.fromTeamName}.`);
+    broadcast(room);
+    return { ok: true };
+  }
+
+  return executeTrade(room, offer);
+}
+
+export function cancelTrade(
+  roomCode: string,
+  requesterId: string,
+  tradeId: string
+): { ok: boolean; error?: string } {
+  const room = rooms.get(roomCode.toUpperCase());
+  if (!room) return { ok: false, error: 'Room not found' };
+  const offer = room.state.tradeOffers.find((o) => o.id === tradeId);
+  if (!offer) return { ok: false, error: 'Trade offer not found.' };
+  if (offer.fromTeamId !== requesterId) return { ok: false, error: 'Only proposer can cancel.' };
+  if (offer.status !== 'PENDING') return { ok: false, error: 'Trade is not pending.' };
+  offer.status = 'CANCELLED';
+  broadcast(room);
+  return { ok: true };
 }
 
 export function addChatMessage(roomCode: string, teamId: string, text: string) {

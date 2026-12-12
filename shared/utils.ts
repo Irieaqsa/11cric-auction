@@ -1,4 +1,11 @@
-import type { CricketFormat, PlayerRole, QualityTier, RoomSettings, TeamState } from './types.ts';
+import type {
+  CricketFormat,
+  PlayerRole,
+  QualityTier,
+  RoomSettings,
+  SoldPlayerRecord,
+  TeamState,
+} from './types.ts';
 
 export function formatLakhs(lakhs: number): string {
   if (!Number.isFinite(lakhs) || lakhs <= 0) return '₹0';
@@ -211,3 +218,105 @@ export const TEAM_COLORS = [
   '#38bdf8',
   '#c084fc',
 ];
+
+export const TIER_BONUS_POINTS: Record<QualityTier, number> = {
+  S: 120,
+  A: 65,
+  B: 30,
+  C: 10,
+  D: 0,
+  F: 0,
+};
+
+export function getPlayerStarBonus(ovr: number, tier: QualityTier): number {
+  const tierPts = TIER_BONUS_POINTS[tier] || 0;
+  // Progressive OVR bonus: rewards elite high-OVR ratings exponentially above 70
+  const ovrPts = ovr > 70 ? Math.round(Math.pow(ovr - 70, 1.35) * 1.5) : 0;
+  return tierPts + ovrPts;
+}
+
+export interface TeamEvaluation {
+  avgXiOvr: number;
+  baseXiPoints: number;
+  tierAndOvrBonus: number;
+  balanceBonus: number;
+  projectedPoints: number;
+  totalSpent: number;
+  roles: Record<PlayerRole, number>;
+  bowlingOptions: number;
+  hasWicketkeeper: boolean;
+  hasFiveBowlers: boolean;
+  warnings: string[];
+  sorted: SoldPlayerRecord[];
+}
+
+export function evaluateTeamSquad(team: TeamState): TeamEvaluation {
+  const sorted = [...team.squad].sort((a, b) => b.player.ovr - a.player.ovr);
+  const xi = sorted.slice(0, 11);
+  const avgXiOvr = xi.length
+    ? Math.round(xi.reduce((acc, s) => acc + s.player.ovr, 0) / xi.length)
+    : 0;
+
+  const baseXiPoints = xi.reduce((acc, s) => acc + s.player.ovr * 8, 0);
+  const tierAndOvrBonus = xi.reduce(
+    (acc, s) => acc + getPlayerStarBonus(s.player.ovr, s.player.tier),
+    0
+  );
+
+  const roles: Record<PlayerRole, number> = { BAT: 0, BOWL: 0, AR: 0, WK: 0 };
+  for (const s of team.squad) {
+    roles[s.player.role] += 1;
+  }
+
+  // Balance XI Evaluation: require at least 1 WK and 5+ Bowlers (pure BOWL >= 5 gives full bonus;
+  // BOWL + AR >= 5 with BOWL < 5 gives partial; < 5 total bowling or missing WK reduces Balance XI Bonus)
+  const bowlingOptions = roles.BOWL + roles.AR;
+  const hasWicketkeeper = roles.WK >= 1;
+  const hasFiveBowlers = roles.BOWL >= 5;
+  const warnings: string[] = [];
+
+  let balanceBonus = 0;
+  if (team.squad.length > 0) {
+    // Batting core
+    if (roles.BAT >= 3) balanceBonus += 40;
+    else warnings.push(`Need 3+ Batters (${roles.BAT}/3)`);
+
+    // Wicketkeeper check
+    if (hasWicketkeeper) {
+      balanceBonus += 60;
+    } else {
+      balanceBonus -= 100;
+      warnings.push('No Wicketkeeper (-100 pts)');
+    }
+
+    // 5 Bowlers check
+    if (roles.BOWL >= 5) {
+      balanceBonus += 80;
+    } else if (bowlingOptions >= 5) {
+      balanceBonus += 25;
+      warnings.push(`Only ${roles.BOWL}/5 pure Bowlers (partial +25 instead of +80)`);
+    } else {
+      const missing = 5 - bowlingOptions;
+      balanceBonus -= missing * 35;
+      warnings.push(`Under 5 bowling options (${bowlingOptions}/5 · -${missing * 35} pts)`);
+    }
+  }
+
+  const projectedPoints = Math.max(0, baseXiPoints + tierAndOvrBonus + balanceBonus);
+  const totalSpent = team.squad.reduce((acc, s) => acc + s.soldPrice, 0);
+
+  return {
+    avgXiOvr,
+    baseXiPoints,
+    tierAndOvrBonus,
+    balanceBonus,
+    projectedPoints,
+    totalSpent,
+    roles,
+    bowlingOptions,
+    hasWicketkeeper,
+    hasFiveBowlers,
+    warnings,
+    sorted,
+  };
+}

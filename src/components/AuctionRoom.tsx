@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
 import {
+  ArrowLeftRight,
   Bot,
   Check,
   Copy,
@@ -37,6 +38,7 @@ import {
 import { soundEngine } from '../lib/sound.ts';
 import { PlayerScoutModal } from './PlayerScoutModal.tsx';
 import { SquadPowerModal } from './SquadPowerModal.tsx';
+import { TradeModal } from './TradeModal.tsx';
 
 interface FloatingReaction {
   id: string;
@@ -69,6 +71,16 @@ interface Props {
   onPass: () => void;
   onSendChat: (text: string) => void;
   onSendReaction: (emoji: string) => void;
+  onProposeTrade: (payload: {
+    toTeamId: string;
+    offeredPlayerIds: string[];
+    requestedPlayerIds: string[];
+    cashFromProposer: number;
+    cashFromRecipient: number;
+    note?: string;
+  }) => void;
+  onRespondTrade: (tradeId: string, accept: boolean) => void;
+  onCancelTrade: (tradeId: string) => void;
 }
 
 function getMinNextBidClient(player: Player, currentBid: number): number {
@@ -102,6 +114,9 @@ export const AuctionRoom: React.FC<Props> = ({
   onPass,
   onSendChat,
   onSendReaction,
+  onProposeTrade,
+  onRespondTrade,
+  onCancelTrade,
 }) => {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [muted, setMuted] = useState(soundEngine.muted);
@@ -113,6 +128,7 @@ export const AuctionRoom: React.FC<Props> = ({
   const [inspectTeamId, setInspectTeamId] = useState<string>(myTeamId);
   const [scoutOpen, setScoutOpen] = useState(false);
   const [powerOpen, setPowerOpen] = useState(false);
+  const [tradeOpen, setTradeOpen] = useState(false);
 
   const prevBidRef = useRef<{ bid: number; playerId?: string; stage: string }>({
     bid: room.currentBid,
@@ -124,6 +140,13 @@ export const AuctionRoom: React.FC<Props> = ({
 
   const myTeam = room.teams.find((t) => t.id === myTeamId);
   const isHost = room.hostTeamId === myTeamId;
+  const isFullWithPurse =
+    !!myTeam && myTeam.squad.length >= room.settings.maxSquadSize && myTeam.purseRemaining > 0;
+  const canPauseForTrade = isHost || isFullWithPurse;
+  const canResumeFromTrade = isHost || room.pausedByTeamId === myTeamId;
+  const pendingIncomingTrades = room.tradeOffers.filter(
+    (o) => o.status === 'PENDING' && o.toTeamId === myTeamId
+  ).length;
 
   // Smooth countdown ticker
   useEffect(() => {
@@ -311,6 +334,20 @@ export const AuctionRoom: React.FC<Props> = ({
               <Trophy className="h-3.5 w-3.5 text-emerald-400" />
               <span className="hidden sm:inline">Rankings</span>
             </button>
+
+            {room.stage !== 'LOBBY' && (
+              <button
+                onClick={() => setTradeOpen(true)}
+                className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                  pendingIncomingTrades > 0
+                    ? 'border-[#e8c547] bg-[#e8c547]/20 text-[#f0d060] animate-pulse'
+                    : 'border-[#2c303a] bg-[#181a20] text-zinc-200 hover:border-[#e8c547]/50 hover:text-[#e8c547]'
+                }`}
+              >
+                <ArrowLeftRight className="h-3.5 w-3.5 text-[#e8c547]" />
+                <span>Trades{pendingIncomingTrades > 0 ? ` (${pendingIncomingTrades})` : ''}</span>
+              </button>
+            )}
 
             <button
               onClick={toggleMute}
@@ -597,6 +634,12 @@ export const AuctionRoom: React.FC<Props> = ({
                 >
                   <Trophy className="h-4 w-4" /> View Final XI Power Rankings
                 </button>
+                <button
+                  onClick={() => setTradeOpen(true)}
+                  className="flex items-center gap-2 rounded-xl border border-[#2c303a] bg-[#181a20] px-5 py-3 text-sm font-bold text-[#f0d060] hover:border-[#e8c547]/50"
+                >
+                  <ArrowLeftRight className="h-4 w-4" /> Post-Auction Trade Desk
+                </button>
                 {isHost && room.unsoldPlayers.length > 0 && (
                   <button
                     onClick={onReauctionUnsold}
@@ -651,31 +694,54 @@ export const AuctionRoom: React.FC<Props> = ({
                   </span>
                 </div>
 
-                {isHost && (
-                  <div className="flex items-center gap-1.5">
-                    {room.stage === 'PAUSED' ? (
+                <div className="flex items-center gap-1.5">
+                  {isFullWithPurse && room.stage !== 'PAUSED' && (
+                    <button
+                      onClick={() => {
+                        onPauseAuction();
+                        setTradeOpen(true);
+                      }}
+                      className="flex items-center gap-1 rounded-lg border border-emerald-400/50 bg-emerald-500/15 px-2.5 py-1 text-xs font-bold text-emerald-300 hover:bg-emerald-500/25"
+                    >
+                      <ArrowLeftRight className="h-3.5 w-3.5" /> Slots Full · Pause &amp; Trade
+                    </button>
+                  )}
+                  {room.stage === 'PAUSED' ? (
+                    <>
                       <button
-                        onClick={onResumeAuction}
-                        className="flex items-center gap-1 rounded-lg bg-emerald-500/20 px-2.5 py-1 text-xs font-semibold text-emerald-300"
+                        onClick={() => setTradeOpen(true)}
+                        className="flex items-center gap-1 rounded-lg border border-[#e8c547]/40 bg-[#e8c547]/15 px-2.5 py-1 text-xs font-bold text-[#f0d060]"
                       >
-                        <Play className="h-3.5 w-3.5" /> Resume
+                        <ArrowLeftRight className="h-3.5 w-3.5" /> Open Trade Desk
                       </button>
-                    ) : (
+                      {canResumeFromTrade && (
+                        <button
+                          onClick={onResumeAuction}
+                          className="flex items-center gap-1 rounded-lg bg-emerald-500/20 px-2.5 py-1 text-xs font-semibold text-emerald-300"
+                        >
+                          <Play className="h-3.5 w-3.5" /> Resume
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    isHost && (
                       <button
                         onClick={onPauseAuction}
                         className="flex items-center gap-1 rounded-lg border border-[#2c303a] bg-[#181a20] px-2.5 py-1 text-xs font-semibold text-zinc-300"
                       >
                         <Pause className="h-3.5 w-3.5" /> Pause
                       </button>
-                    )}
+                    )
+                  )}
+                  {isHost && (
                     <button
                       onClick={onForceHammer}
                       className="flex items-center gap-1 rounded-lg border border-[#e8c547]/40 bg-[#e8c547]/15 px-2.5 py-1 text-xs font-semibold text-[#e8c547]"
                     >
                       <FastForward className="h-3.5 w-3.5" /> Hammer Now
                     </button>
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
 
               {/* Player Identity Hero */}
@@ -1167,6 +1233,20 @@ export const AuctionRoom: React.FC<Props> = ({
       />
 
       <SquadPowerModal open={powerOpen} onClose={() => setPowerOpen(false)} room={room} />
+
+      <TradeModal
+        open={tradeOpen}
+        onClose={() => setTradeOpen(false)}
+        room={room}
+        myTeamId={myTeamId}
+        canPauseForTrade={canPauseForTrade}
+        canResumeFromTrade={canResumeFromTrade}
+        onPauseAuction={onPauseAuction}
+        onResumeAuction={onResumeAuction}
+        onProposeTrade={onProposeTrade}
+        onRespondTrade={onRespondTrade}
+        onCancelTrade={onCancelTrade}
+      />
     </div>
   );
 };

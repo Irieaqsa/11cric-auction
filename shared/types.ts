@@ -116,6 +116,21 @@ export interface PreBidWatch {
   maxAutoBid: number; // in Lakhs
 }
 
+export interface TradeOffer {
+  id: string;
+  fromTeamId: string;
+  fromTeamName: string;
+  toTeamId: string;
+  toTeamName: string;
+  offeredPlayerIds: string[];
+  requestedPlayerIds: string[];
+  cashFromProposer: number; // in Lakhs
+  cashFromRecipient: number; // in Lakhs
+  status: 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'CANCELLED';
+  createdAt: number;
+  note?: string;
+}
+
 export interface AuctionRoomState {
   roomCode: string;
   roomName: string;
@@ -123,6 +138,7 @@ export interface AuctionRoomState {
   settings: RoomSettings;
   stage: AuctionStage;
   previousStage?: AuctionStage;
+  pausedByTeamId?: string | null;
   teams: TeamState[];
   currentPlayer: Player | null;
   currentIndex: number;
@@ -137,6 +153,7 @@ export interface AuctionRoomState {
   bidHistory: BidEntry[];
   soldHistory: SoldPlayerRecord[];
   unsoldPlayers: Player[];
+  tradeOffers: TradeOffer[];
   chat: ChatMessage[];
   lastRevealMessage?: string;
 }
