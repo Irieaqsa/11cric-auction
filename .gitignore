@@ -1,0 +1,5 @@
+node_modules
+dist
+.data_cache
+*.log
+.DS_Store

@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: 11cric-auction
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
