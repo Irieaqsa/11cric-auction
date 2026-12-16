@@ -393,9 +393,8 @@ export function nominatePlayer(
 ): { ok: boolean; error?: string } {
   const room = rooms.get(roomCode.toUpperCase());
   if (!room) return { ok: false, error: 'Room not found' };
-  const isHost = room.state.hostTeamId === requesterId;
-  if (!isHost && !room.state.settings.allowPlayerNomination) {
-    return { ok: false, error: 'Only host can nominate players in this room.' };
+  if (room.state.hostTeamId !== requesterId) {
+    return { ok: false, error: 'Only the room host can nominate players.' };
   }
   const player = getPlayerById(room.state.settings.format, playerId);
   if (!player) return { ok: false, error: 'Player not found.' };
@@ -548,22 +547,11 @@ export function startAuction(roomCode: string, requesterId: string): { ok: boole
   return { ok: true };
 }
 
-export function canTeamPauseForTrade(room: InternalRoom, teamId: string): boolean {
-  const t = room.state.teams.find((x) => x.id === teamId);
-  if (!t) return false;
-  return t.squad.length >= room.state.settings.maxSquadSize && t.purseRemaining > 0;
-}
-
 export function pauseAuction(roomCode: string, requesterId: string): { ok: boolean; error?: string } {
   const room = rooms.get(roomCode.toUpperCase());
   if (!room) return { ok: false, error: 'Room not found' };
-  const isHost = room.state.hostTeamId === requesterId;
-  const fullWithMoney = canTeamPauseForTrade(room, requesterId);
-  if (!isHost && !fullWithMoney) {
-    return {
-      ok: false,
-      error: 'Only host (or a franchise with full squad slots & purse remaining for trade) can pause.',
-    };
+  if (room.state.hostTeamId !== requesterId) {
+    return { ok: false, error: 'Only the room host can pause the auction.' };
   }
   const s = room.state;
   if (s.stage !== 'INITIAL_BIDDING' && s.stage !== 'LIVE_BIDDING') {
@@ -575,12 +563,7 @@ export function pauseAuction(roomCode: string, requesterId: string): { ok: boole
   s.timerEndsAt = null;
   s.stage = 'PAUSED';
   s.pausedByTeamId = requesterId;
-  pushSystemChat(
-    room,
-    fullWithMoney && !isHost
-      ? `⏸️ ${team?.name || 'Franchise'} paused the auction (slots full + purse available) to propose a Trade!`
-      : `⏸️ Auction paused by ${team?.name || 'Host'}.`
-  );
+  pushSystemChat(room, `⏸️ Auction paused by Host (${team?.name || 'Host'}).`);
   broadcast(room);
   return { ok: true };
 }
@@ -589,14 +572,38 @@ export function resumeAuction(roomCode: string, requesterId: string): { ok: bool
   const room = rooms.get(roomCode.toUpperCase());
   if (!room) return { ok: false, error: 'Room not found' };
   const s = room.state;
-  if (s.hostTeamId !== requesterId && s.pausedByTeamId !== requesterId) {
-    return { ok: false, error: 'Only host or the team that paused for trade can resume.' };
+  if (s.hostTeamId !== requesterId) {
+    return { ok: false, error: 'Only the room host can resume the auction.' };
   }
   if (s.stage !== 'PAUSED') return { ok: false, error: 'Auction is not paused' };
   s.stage = s.previousStage || 'LIVE_BIDDING';
   s.timerEndsAt = Date.now() + Math.max(3000, s.timerRemainingMs);
   s.pausedByTeamId = null;
-  pushSystemChat(room, '▶️ Auction resumed.');
+  pushSystemChat(room, '▶️ Auction resumed by Host.');
+  broadcast(room);
+  return { ok: true };
+}
+
+export function endAuction(roomCode: string, requesterId: string): { ok: boolean; error?: string } {
+  const room = rooms.get(roomCode.toUpperCase());
+  if (!room) return { ok: false, error: 'Room not found' };
+  const s = room.state;
+  if (s.hostTeamId !== requesterId) {
+    return { ok: false, error: 'Only the room host can end the auction.' };
+  }
+  if (s.stage === 'COMPLETED') {
+    return { ok: false, error: 'Auction is already completed.' };
+  }
+  s.stage = 'COMPLETED';
+  s.currentPlayer = null;
+  s.currentBid = 0;
+  s.leadingTeamId = null;
+  s.leadingTeamName = null;
+  s.timerEndsAt = null;
+  s.timerRemainingMs = 0;
+  s.pausedByTeamId = null;
+  room.revealEndsAt = null;
+  pushSystemChat(room, '🏁 Auction ended by Host! Check Squads, Trade Desk & XI Power Rankings.');
   broadcast(room);
   return { ok: true };
 }

@@ -234,6 +234,7 @@ export default function App() {
         onStartAuction={() => emitRoomAction('room:start')}
         onPauseAuction={() => emitRoomAction('room:pause')}
         onResumeAuction={() => emitRoomAction('room:resume')}
+        onEndAuction={() => emitRoomAction('room:end_auction')}
         onForceHammer={() => emitRoomAction('room:force_hammer')}
         onReauctionUnsold={() => emitRoomAction('room:reauction_unsold')}
         onNominatePlayer={(playerId) => emitRoomAction('room:nominate', { playerId })}

@@ -9,6 +9,7 @@ import {
   addChatMessage,
   cancelTrade,
   createRoom,
+  endAuction,
   forceHammerNow,
   getPreBidsForTeam,
   getPublicRooms,
@@ -177,6 +178,11 @@ async function main() {
     socket.on('room:resume', (payload, ack?: Function) => {
       const code = ensureRoomMembership(payload);
       replyWithState(code, resumeAuction(code, payload.teamId), ack);
+    });
+
+    socket.on('room:end_auction', (payload, ack?: Function) => {
+      const code = ensureRoomMembership(payload);
+      replyWithState(code, endAuction(code, payload.teamId), ack);
     });
 
     socket.on('room:force_hammer', (payload, ack?: Function) => {

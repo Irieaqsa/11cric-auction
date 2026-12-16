@@ -148,8 +148,8 @@ export const TradeModal: React.FC<Props> = ({
           {!isTradeStageOpen && (
             <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
               {canPauseForTrade
-                ? 'Auction is live. Click "Pause Auction to Trade" above to freeze the clock and execute player + cash trades.'
-                : 'Trades can be proposed when the auction is Paused (by Host or a full-squad franchise with purse remaining) or Completed.'}
+                ? 'Auction is live. As Host, click "Pause Auction to Trade" above to freeze the clock and allow trades.'
+                : 'Trades can be proposed when the Host pauses the auction or after the auction ends.'}
             </div>
           )}
 

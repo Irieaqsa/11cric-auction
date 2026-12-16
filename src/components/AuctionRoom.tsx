@@ -8,6 +8,7 @@ import {
   Database,
   ExternalLink,
   FastForward,
+  Flag,
   Gavel,
   Hammer,
   LogOut,
@@ -62,6 +63,7 @@ interface Props {
   onStartAuction: () => void;
   onPauseAuction: () => void;
   onResumeAuction: () => void;
+  onEndAuction: () => void;
   onForceHammer: () => void;
   onReauctionUnsold: () => void;
   onNominatePlayer: (playerId: string) => void;
@@ -105,6 +107,7 @@ export const AuctionRoom: React.FC<Props> = ({
   onStartAuction,
   onPauseAuction,
   onResumeAuction,
+  onEndAuction,
   onForceHammer,
   onReauctionUnsold,
   onNominatePlayer,
@@ -129,6 +132,7 @@ export const AuctionRoom: React.FC<Props> = ({
   const [scoutOpen, setScoutOpen] = useState(false);
   const [powerOpen, setPowerOpen] = useState(false);
   const [tradeOpen, setTradeOpen] = useState(false);
+  const [confirmEnd, setConfirmEnd] = useState(false);
 
   const prevBidRef = useRef<{ bid: number; playerId?: string; stage: string }>({
     bid: room.currentBid,
@@ -140,10 +144,8 @@ export const AuctionRoom: React.FC<Props> = ({
 
   const myTeam = room.teams.find((t) => t.id === myTeamId);
   const isHost = room.hostTeamId === myTeamId;
-  const isFullWithPurse =
-    !!myTeam && myTeam.squad.length >= room.settings.maxSquadSize && myTeam.purseRemaining > 0;
-  const canPauseForTrade = isHost || isFullWithPurse;
-  const canResumeFromTrade = isHost || room.pausedByTeamId === myTeamId;
+  const canPauseForTrade = isHost;
+  const canResumeFromTrade = isHost;
   const pendingIncomingTrades = room.tradeOffers.filter(
     (o) => o.status === 'PENDING' && o.toTeamId === myTeamId
   ).length;
@@ -694,52 +696,65 @@ export const AuctionRoom: React.FC<Props> = ({
                   </span>
                 </div>
 
-                <div className="flex items-center gap-1.5">
-                  {isFullWithPurse && room.stage !== 'PAUSED' && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {room.stage === 'PAUSED' && (
                     <button
-                      onClick={() => {
-                        onPauseAuction();
-                        setTradeOpen(true);
-                      }}
-                      className="flex items-center gap-1 rounded-lg border border-emerald-400/50 bg-emerald-500/15 px-2.5 py-1 text-xs font-bold text-emerald-300 hover:bg-emerald-500/25"
+                      onClick={() => setTradeOpen(true)}
+                      className="flex items-center gap-1 rounded-lg border border-[#e8c547]/40 bg-[#e8c547]/15 px-2.5 py-1 text-xs font-bold text-[#f0d060]"
                     >
-                      <ArrowLeftRight className="h-3.5 w-3.5" /> Slots Full · Pause &amp; Trade
+                      <ArrowLeftRight className="h-3.5 w-3.5" /> Open Trade Desk
                     </button>
                   )}
-                  {room.stage === 'PAUSED' ? (
+                  {isHost && (
                     <>
-                      <button
-                        onClick={() => setTradeOpen(true)}
-                        className="flex items-center gap-1 rounded-lg border border-[#e8c547]/40 bg-[#e8c547]/15 px-2.5 py-1 text-xs font-bold text-[#f0d060]"
-                      >
-                        <ArrowLeftRight className="h-3.5 w-3.5" /> Open Trade Desk
-                      </button>
-                      {canResumeFromTrade && (
+                      {room.stage === 'PAUSED' ? (
                         <button
                           onClick={onResumeAuction}
                           className="flex items-center gap-1 rounded-lg bg-emerald-500/20 px-2.5 py-1 text-xs font-semibold text-emerald-300"
                         >
                           <Play className="h-3.5 w-3.5" /> Resume
                         </button>
+                      ) : (
+                        <button
+                          onClick={onPauseAuction}
+                          className="flex items-center gap-1 rounded-lg border border-[#2c303a] bg-[#181a20] px-2.5 py-1 text-xs font-semibold text-zinc-300"
+                        >
+                          <Pause className="h-3.5 w-3.5" /> Pause
+                        </button>
+                      )}
+                      <button
+                        onClick={onForceHammer}
+                        className="flex items-center gap-1 rounded-lg border border-[#e8c547]/40 bg-[#e8c547]/15 px-2.5 py-1 text-xs font-semibold text-[#e8c547]"
+                      >
+                        <FastForward className="h-3.5 w-3.5" /> Hammer Now
+                      </button>
+                      {confirmEnd ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            onClick={() => {
+                              setConfirmEnd(false);
+                              onEndAuction();
+                            }}
+                            className="flex items-center gap-1 rounded-lg border border-rose-500 bg-rose-500/25 px-2.5 py-1 text-xs font-bold text-rose-200"
+                          >
+                            <Flag className="h-3.5 w-3.5" /> Confirm End?
+                          </button>
+                          <button
+                            onClick={() => setConfirmEnd(false)}
+                            className="rounded-lg border border-[#2c303a] bg-[#181a20] px-2 py-1 text-xs text-zinc-400 hover:text-white"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => setConfirmEnd(true)}
+                          className="flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 text-xs font-semibold text-rose-300 hover:bg-rose-500/20"
+                        >
+                          <Flag className="h-3.5 w-3.5" /> End Auction
+                        </button>
                       )}
                     </>
-                  ) : (
-                    isHost && (
-                      <button
-                        onClick={onPauseAuction}
-                        className="flex items-center gap-1 rounded-lg border border-[#2c303a] bg-[#181a20] px-2.5 py-1 text-xs font-semibold text-zinc-300"
-                      >
-                        <Pause className="h-3.5 w-3.5" /> Pause
-                      </button>
-                    )
-                  )}
-                  {isHost && (
-                    <button
-                      onClick={onForceHammer}
-                      className="flex items-center gap-1 rounded-lg border border-[#e8c547]/40 bg-[#e8c547]/15 px-2.5 py-1 text-xs font-semibold text-[#e8c547]"
-                    >
-                      <FastForward className="h-3.5 w-3.5" /> Hammer Now
-                    </button>
                   )}
                 </div>
               </div>
@@ -969,7 +984,7 @@ export const AuctionRoom: React.FC<Props> = ({
                   onClick={() => setScoutOpen(true)}
                   className="text-[11px] font-semibold text-[#e8c547] hover:underline"
                 >
-                  Nominate / Set Initial Bid →
+                  {isHost ? 'Nominate / Set Initial Bid →' : 'Scout / Set Initial Bid →'}
                 </button>
               </div>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -1196,7 +1211,7 @@ export const AuctionRoom: React.FC<Props> = ({
                       <span className="truncate text-zinc-300">
                         {u.name} ({u.tier}·{u.ovr})
                       </span>
-                      {(isHost || room.settings.allowPlayerNomination) && (
+                      {isHost && (
                         <button
                           onClick={() => onNominatePlayer(u.id)}
                           className="ml-2 shrink-0 text-[10px] font-bold text-[#e8c547] hover:underline"
@@ -1220,7 +1235,7 @@ export const AuctionRoom: React.FC<Props> = ({
         format={room.settings.format}
         countries={countries}
         roomCode={room.roomCode}
-        canNominate={isHost || room.settings.allowPlayerNomination}
+        canNominate={isHost}
         allowProxy={room.settings.allowProxyAutoBid}
         soldPlayerIds={soldPlayerIds}
         preBids={preBids}

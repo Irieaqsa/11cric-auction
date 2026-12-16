@@ -1,6 +1,7 @@
 import csv
 import glob
 import html as html_lib
+from html.parser import HTMLParser
 import io
 import json
 import math
@@ -318,8 +319,72 @@ def parse_cricsheet_zip(zip_filename: str, fmt_label: str):
     return out
 
 
+class WikiTableParser(HTMLParser):
+    """Parse Wikipedia wikitables preserving colspan/rowspan in header grids."""
+    def __init__(self):
+        super().__init__()
+        self.tables = []
+        self._in_table = 0
+        self._cur_table = None
+        self._cur_row = None
+        self._in_cell = False
+        self._cell_tag = ""
+        self._cell_attrs = {}
+        self._cell_buf = []
+        self._skip_sup = 0
+        self._skip_style = 0
+
+    def handle_starttag(self, tag, attrs):
+        attrs_d = dict(attrs)
+        if tag == "table":
+            cls = attrs_d.get("class", "")
+            if "wikitable" in cls or self._in_table > 0:
+                if self._in_table == 0:
+                    self._cur_table = []
+                self._in_table += 1
+        elif self._in_table == 1:
+            if tag == "tr":
+                self._cur_row = []
+            elif tag in ("th", "td") and self._cur_row is not None:
+                self._in_cell = True
+                self._cell_tag = tag
+                self._cell_attrs = attrs_d
+                self._cell_buf = []
+            elif self._in_cell:
+                if tag == "sup":
+                    self._skip_sup += 1
+                elif tag == "style":
+                    self._skip_style += 1
+
+    def handle_endtag(self, tag):
+        if tag == "table" and self._in_table > 0:
+            self._in_table -= 1
+            if self._in_table == 0 and self._cur_table is not None:
+                self.tables.append(self._cur_table)
+                self._cur_table = None
+        elif self._in_table == 1:
+            if self._in_cell and tag == "sup" and self._skip_sup > 0:
+                self._skip_sup -= 1
+            elif self._in_cell and tag == "style" and self._skip_style > 0:
+                self._skip_style -= 1
+            elif self._in_cell and tag == self._cell_tag:
+                txt = norm_text("".join(self._cell_buf))
+                cs = int(self._cell_attrs.get("colspan") or 1)
+                rs = int(self._cell_attrs.get("rowspan") or 1)
+                self._cur_row.append((tag, cs, rs, txt))
+                self._in_cell = False
+            elif tag == "tr" and self._cur_row is not None and self._cur_table is not None:
+                if self._cur_row:
+                    self._cur_table.append(self._cur_row)
+                self._cur_row = None
+
+    def handle_data(self, data):
+        if self._in_table == 1 and self._in_cell and self._skip_sup == 0 and self._skip_style == 0:
+            self._cell_buf.append(data)
+
+
 def parse_wiki_tables(fmt_suffix: str):
-    """Parse Wikipedia Test / ODI / Twenty20_International cricketer tables."""
+    """Parse Wikipedia Test / ODI / Twenty20_International cricketer tables with full colspan/rowspan grid."""
     countries = [
         ("England", "England"),
         ("Australia", "Australia"),
@@ -341,82 +406,122 @@ def parse_wiki_tables(fmt_suffix: str):
             continue
         data = json.loads(open(fpath, encoding="utf-8").read())
         raw_html = data.get("parse", {}).get("text", {}).get("*", "")
-        tables = re.findall(r"<table[^>]*wikitable[^>]*>.*?</table>", raw_html, flags=re.S)
-        for tbl in tables:
-            rows = re.findall(r"<tr[^>]*>.*?</tr>", tbl, flags=re.S)
-            if len(rows) < 3:
-                continue
-            header_idx = -1
-            headers = []
-            for idx, r in enumerate(rows[:4]):
-                cells = [norm_text(html_lib.unescape(re.sub(r"<[^>]+>", "", re.sub(r"<sup[^>]*>.*?</sup>", "", c, flags=re.S)))) for c in re.findall(r"<t[hd][^>]*>.*?</t[hd]>", r, flags=re.S)]
-                if any(c.lower() == "name" for c in cells):
-                    header_idx = idx
-                    headers = cells
-                    break
-            if header_idx < 0:
+        parser = WikiTableParser()
+        parser.feed(raw_html)
+
+        for tbl_rows in parser.tables:
+            if len(tbl_rows) < 3:
                 continue
 
-            # Map columns carefully (handle duplicate Runs / Avg headers)
+            # Identify header rows (rows at top composed predominantly of <th>)
+            hdr_rows = []
+            data_start = 0
+            for r_idx, row in enumerate(tbl_rows[:4]):
+                th_count = sum(1 for tag, _, _, _ in row if tag == "th")
+                if th_count >= max(2, len(row) // 2):
+                    hdr_rows.append(row)
+                    data_start = r_idx + 1
+                else:
+                    break
+            if not hdr_rows:
+                continue
+
+            # Expand header rows into a 2D grid resolving colspan & rowspan
+            grid = []
+            occupied = {}
+            max_cols = 0
+            for r_i, row in enumerate(hdr_rows):
+                while len(grid) <= r_i:
+                    grid.append([])
+                c_i = 0
+                for _, cs, rs, txt in row:
+                    while (r_i, c_i) in occupied:
+                        c_i += 1
+                    for dr in range(rs):
+                        for dc in range(cs):
+                            occupied[(r_i + dr, c_i + dc)] = (txt, r_i)
+                    c_i += cs
+                    max_cols = max(max_cols, c_i)
+
+            num_hdr_rows = len(hdr_rows)
+            group_banners = {"batting", "bowling", "fielding", "general", "ref", "ref(s)", "ref.", "notes"}
+            col_leaf = []
+            col_group = []
+            for c_i in range(max_cols):
+                # Some Wikipedia sortable tables place group banners (Batting/Bowling/Fielding) in row 0,
+                # while others (e.g. England Test/ODI) place actual headers in row 0 and group banners in row 1!
+                leaf = ""
+                group = ""
+                for r_i in range(num_hdr_rows):
+                    val = occupied.get((r_i, c_i), ("", -1))[0]
+                    vl = val.lower().strip()
+                    if vl in ("batting", "bowling", "fielding", "general"):
+                        group = vl
+                    elif vl and vl not in group_banners:
+                        leaf = vl
+                col_leaf.append(leaf)
+                col_group.append(group)
+
             col_map = {}
             seen_runs = 0
             seen_avg = 0
-            for ci, h in enumerate(headers):
-                hl = h.lower()
-                if hl == "name":
+            for ci, h in enumerate(col_leaf):
+                grp = col_group[ci]
+                if h == "name":
                     col_map["name"] = ci
-                elif hl in ("career", "span"):
+                elif h in ("career", "span"):
                     col_map["span"] = ci
-                elif hl.startswith("first"):
+                elif h.startswith("first"):
                     col_map["first"] = ci
-                elif hl.startswith("last"):
+                elif h.startswith("last"):
                     col_map["last"] = ci
-                elif hl == "mat":
+                elif h == "mat":
                     col_map["mat"] = ci
-                elif hl == "inn":
+                elif h == "inn":
                     col_map["inn"] = ci
-                elif hl == "runs":
-                    if seen_runs == 0:
-                        col_map["runs"] = ci
-                    else:
+                elif h == "runs":
+                    if grp == "bowling" or (grp == "" and seen_runs > 0):
                         col_map["bowl_runs"] = ci
-                    seen_runs += 1
-                elif hl == "hs":
-                    col_map["hs"] = ci
-                elif hl in ("avg", "ave"):
-                    if seen_avg == 0:
-                        col_map["bat_avg"] = ci
                     else:
+                        col_map["runs"] = ci
+                    seen_runs += 1
+                elif h == "hs":
+                    col_map["hs"] = ci
+                elif h in ("avg", "ave"):
+                    if grp == "bowling" or (grp == "" and seen_avg > 0):
                         col_map["bowl_avg"] = ci
+                    else:
+                        col_map["bat_avg"] = ci
                     seen_avg += 1
-                elif hl == "100/50":
+                elif h == "100/50":
                     col_map["100_50"] = ci
-                elif hl == "100":
+                elif h in ("100", "100s"):
                     col_map["100"] = ci
-                elif hl == "50":
+                elif h in ("50", "50s"):
                     col_map["50"] = ci
-                elif hl in ("wkt", "wkts"):
+                elif h in ("wkt", "wkts"):
                     col_map["wkt"] = ci
-                elif hl in ("bbi", "bb", "best", "bbm"):
+                elif h in ("bbi", "bb", "best", "bbm"):
                     if "bbi" not in col_map:
                         col_map["bbi"] = ci
-                elif hl in ("5wi", "5/10 wicket"):
+                elif h in ("5wi", "5/10 wicket"):
                     col_map["5w"] = ci
-                elif hl in ("ca", "ct"):
+                elif h in ("ca", "ct"):
                     col_map["ca"] = ci
-                elif hl == "st":
+                elif h == "st":
                     col_map["st"] = ci
 
             if "name" not in col_map or "mat" not in col_map:
                 continue
 
-            for r in rows[header_idx + 1:]:
-                raw_cells = re.findall(r"<t[hd][^>]*>.*?</t[hd]>", r, flags=re.S)
-                if len(raw_cells) < 5:
-                    continue
-                vals = [norm_text(html_lib.unescape(re.sub(r"<[^>]+>", "", re.sub(r"<sup[^>]*>.*?</sup>", "", c, flags=re.S)))) for c in raw_cells]
-                # Skip subheader or notes
-                if col_map["name"] >= len(vals):
+            for row in tbl_rows[data_start:]:
+                # Expand data row respecting colspan if any
+                vals = []
+                for _, cs, _, txt in row:
+                    vals.append(txt)
+                    for _ in range(cs - 1):
+                        vals.append("")
+                if len(vals) < 5 or col_map["name"] >= len(vals):
                     continue
                 pname = clean_player_name(vals[col_map["name"]])
                 if not pname or pname.lower() in ("name", "player", "note", "notes"):
@@ -486,7 +591,7 @@ def parse_wiki_tables(fmt_suffix: str):
 
 
 def classify_and_rate(p: dict, fmt: str):
-    """Assign Role, OVR (32-99), Quality Tier (S..F), Base Price (Lakhs), and Auction Set."""
+    """Assign unbiased Role, OVR (32-99), Quality Tier (S..F), Base Price (Lakhs), and Auction Set."""
     m = max(1, p["matches"])
     runs = p["runs"]
     b_avg = p["battingAvg"]
@@ -496,20 +601,29 @@ def classify_and_rate(p: dict, fmt: str):
     econ = p["economy"]
     stumpings = p["stumpings"]
     catches = p["catches"]
-    hundreds = p["hundreds"]
-    fifties = p["fifties"]
 
-    # Determine Role
+    # Determine Role accurately per format
     bat_volume = runs / m
     bowl_volume = wkts / m
     is_wk = stumpings >= 3 or (stumpings >= 1 and m <= 25 and wkts <= 2)
     if is_wk:
         role = "WK"
-    elif (runs >= 400 and wkts >= 40 and bowl_volume >= 0.45 and bat_volume >= 14) or (
-        bat_volume >= 16 and bowl_volume >= 0.65 and m >= 3
+    elif fmt == "T20I" and (
+        (runs >= 500 and wkts >= 40 and bowl_volume >= 0.45 and bat_volume >= 12)
+        or (bat_volume >= 14 and bowl_volume >= 0.60 and m >= 5)
     ):
         role = "AR"
-    elif bowl_volume >= 0.7 and bat_volume < 22:
+    elif fmt == "ODI" and (
+        (runs >= 750 and wkts >= 50 and bowl_volume >= 0.50 and bat_volume >= 14)
+        or (bat_volume >= 16 and bowl_volume >= 0.65 and m >= 5)
+    ):
+        role = "AR"
+    elif fmt == "TEST" and (
+        (runs >= 900 and wkts >= 60 and bowl_volume >= 0.60 and bat_volume >= 18)
+        or (bat_volume >= 18 and bowl_volume >= 0.75 and m >= 5)
+    ):
+        role = "AR"
+    elif bowl_volume >= 0.7 and bat_volume < 24:
         role = "BOWL"
     elif wkts > 0 and runs == 0:
         role = "BOWL"
@@ -521,58 +635,80 @@ def classify_and_rate(p: dict, fmt: str):
         role = "BAT" if runs >= wkts * 15 else "BOWL"
 
     # Format-specific Quality Score (0..100 raw -> mapped to 32..99 OVR)
-    # Sample-size confidence dampener so 1-match wonders don't beat 100-match legends
+    # Uniformly computed from stats available for ALL countries (no country-specific column bias!)
     if fmt == "TEST":
-        conf = min(1.0, math.log1p(m) / math.log1p(45))
-        bat_skill = (min(b_avg, 65.0) / 55.0) * 55.0 + min(22.0, math.log1p(runs) * 2.3) + min(12.0, hundreds * 0.45)
+        conf = min(1.0, math.log1p(m) / math.log1p(100))
+        # Batting: average + career volume + longevity
+        bat_avg_eff = min(b_avg, 66.0)
+        if b_avg > 66.0:
+            bat_avg_eff = 66.0 + min(14.0, (b_avg - 66.0) * 0.4)
+        bat_skill = (bat_avg_eff / 54.0) * 56.0 + min(28.0, math.log1p(runs) * 2.85)
+
         bowl_skill = 0.0
         if wkts > 0 and bw_avg > 0:
-            eff_avg = max(16.0, min(65.0, bw_avg))
-            bowl_skill = ((52.0 - eff_avg) / 30.0) * 52.0 + min(24.0, math.log1p(wkts) * 3.6) + min(10.0, p["fiveWickets"] * 0.5)
-        field_bonus = min(6.0, (stumpings * 0.25) + (catches / max(1, m)) * 2.5)
-        raw_base = 34.0
+            eff_avg = max(17.0, min(65.0, bw_avg))
+            bowl_skill = ((48.0 - eff_avg) / 28.0) * 54.0 + min(30.0, math.log1p(wkts) * 4.4)
+        field_bonus = min(5.0, (stumpings / m) * 10.0 + (catches / m) * 2.5)
+        raw_base = 33.0
     elif fmt == "ODI":
-        conf = min(1.0, math.log1p(m) / math.log1p(65))
-        sr_eff = sr if sr > 0 else 78.0
-        bat_skill = (min(b_avg, 58.0) / 48.0) * 48.0 + (min(max(sr_eff - 55.0, 0.0), 75.0) / 75.0) * 14.0 + min(20.0, math.log1p(runs) * 2.1)
+        conf = min(1.0, math.log1p(m) / math.log1p(150))
+        sr_eff = sr if sr > 0 else 80.0
+        bat_skill = (
+            (min(b_avg, 60.0) / 50.0) * 52.0
+            + (min(max(sr_eff - 60.0, 0.0), 65.0) / 65.0) * 16.0
+            + min(24.0, math.log1p(runs) * 2.45)
+        )
         bowl_skill = 0.0
         if wkts > 0:
-            eff_avg = max(16.0, min(60.0, bw_avg if bw_avg > 0 else 36.0))
-            econ_eff = econ if econ > 0 else 5.2
-            bowl_skill = ((50.0 - eff_avg) / 28.0) * 44.0 + max(0.0, (6.5 - econ_eff) * 4.0) + min(22.0, math.log1p(wkts) * 3.4)
-        field_bonus = min(6.0, (stumpings * 0.22) + (catches / max(1, m)) * 3.0)
-        raw_base = 34.0
+            eff_avg = max(17.0, min(60.0, bw_avg if bw_avg > 0 else 36.0))
+            econ_eff = econ if econ > 0 else 5.1
+            bowl_skill = (
+                ((48.0 - eff_avg) / 28.0) * 48.0
+                + max(0.0, (6.2 - econ_eff) * 4.5)
+                + min(26.0, math.log1p(wkts) * 4.1)
+            )
+        field_bonus = min(5.0, (stumpings / m) * 11.0 + (catches / m) * 2.8)
+        raw_base = 33.0
     else:  # T20I
-        conf = min(1.0, math.log1p(m) / math.log1p(45))
-        sr_eff = sr if sr > 0 else 118.0
-        bat_skill = (min(b_avg, 48.0) / 38.0) * 38.0 + (min(max(sr_eff - 85.0, 0.0), 85.0) / 85.0) * 24.0 + min(20.0, math.log1p(runs) * 2.3)
+        conf = min(1.0, math.log1p(m) / math.log1p(105))
+        sr_eff = sr if sr > 0 else 120.0
+        bat_skill = (
+            (min(b_avg, 50.0) / 40.0) * 40.0
+            + (min(max(sr_eff - 95.0, 0.0), 80.0) / 80.0) * 25.0
+            + min(26.0, math.log1p(runs) * 3.0)
+        )
         bowl_skill = 0.0
         if wkts > 0:
-            eff_avg = max(12.0, min(50.0, bw_avg if bw_avg > 0 else 28.0))
-            econ_eff = econ if econ > 0 else 7.8
-            bowl_skill = ((42.0 - eff_avg) / 25.0) * 38.0 + max(0.0, (9.8 - econ_eff) * 5.0) + min(22.0, math.log1p(wkts) * 3.9)
-        field_bonus = min(6.0, (stumpings * 0.28) + (catches / max(1, m)) * 3.5)
+            eff_avg = max(13.0, min(50.0, bw_avg if bw_avg > 0 else 28.0))
+            econ_eff = econ if econ > 0 else 7.6
+            bowl_skill = (
+                ((40.0 - eff_avg) / 24.0) * 42.0
+                + max(0.0, (9.4 - econ_eff) * 5.2)
+                + min(26.0, math.log1p(wkts) * 4.6)
+            )
+        field_bonus = min(5.0, (stumpings / m) * 12.0 + (catches / m) * 3.0)
         raw_base = 32.0
 
     if role == "AR":
-        core_skill = max(bat_skill, bowl_skill) * 0.65 + min(bat_skill, bowl_skill) * 0.62
+        core_skill = max(bat_skill, bowl_skill) * 0.72 + min(bat_skill, bowl_skill) * 0.34
     elif role == "WK":
-        core_skill = bat_skill * 0.96 + min(4.5, stumpings * 0.08 + catches * 0.025)
+        wk_gloves = min(7.0, (stumpings / m) * 10.0 + min(3.0, stumpings * 0.04))
+        core_skill = bat_skill * 0.96 + wk_gloves
     elif role == "BOWL":
-        core_skill = bowl_skill * 0.96 + bat_skill * 0.14
+        core_skill = bowl_skill * 0.98 + min(4.5, bat_skill * 0.08)
     else:
-        core_skill = bat_skill * 0.98 + bowl_skill * 0.10
+        core_skill = bat_skill * 0.98 + min(4.5, bowl_skill * 0.08)
 
-    # Tier boost for Full Members vs associate opposition strength
+    # Full Member strength calibration (no single-country bias)
     full_members = {
         "India", "Australia", "England", "South Africa", "New Zealand",
         "Pakistan", "West Indies", "Sri Lanka", "Bangladesh", "Zimbabwe", "Ireland", "Afghanistan"
     }
     is_full = p["country"] in full_members
-    opp_factor = 1.0 if is_full else 0.78
-    member_bonus = 7.0 if is_full else 0.0
+    opp_factor = 1.0 if is_full else 0.76
+    member_bonus = 6.5 if is_full else 0.0
 
-    score = raw_base + (core_skill * 0.68 * opp_factor + field_bonus + member_bonus) * (0.32 + 0.68 * conf)
+    score = raw_base + (core_skill * 0.67 * opp_factor + field_bonus + member_bonus) * (0.28 + 0.72 * conf)
     if not is_full:
         score = min(84.0, score)
     ovr = int(max(32, min(99, round(score))))
@@ -612,39 +748,62 @@ def classify_and_rate(p: dict, fmt: str):
     return p
 
 
-def match_cricsheet(wiki_row, cs_dict, cs_by_surname_country, people_by_norm):
+def span_years(span: str):
+    yrs = [int(y) for y in re.findall(r"\d{4}", span or "")]
+    if not yrs:
+        return (0, 9999)
+    return (min(yrs), max(yrs))
+
+
+def match_cricsheet(wiki_row, cs_dict, cs_by_reg_id, cs_by_surname_country, people_by_norm):
     """Find matching Cricsheet record & people registry entry for a Wikipedia player."""
     nk = norm_key(wiki_row["name"])
     country = wiki_row["country"]
     sur, ini = surname_and_initial(wiki_row["name"])
-
-    cs_match = None
-    # Exact key lookup in cs_dict
-    for cname, rec in cs_dict.items():
-        if norm_key(cname) == nk:
-            cs_match = rec
-            break
-
-    if not cs_match and (sur, ini, country) in cs_by_surname_country:
-        cands = cs_by_surname_country[(sur, ini, country)]
-        # Pick candidate closest in matches or highest matches
-        cs_match = max(cands, key=lambda x: x["matches"])
-    elif not cs_match and (sur, country) in cs_by_surname_country:
-        cands = cs_by_surname_country[(sur, country)]
-        cs_match = max(cands, key=lambda x: x["matches"])
+    wy1, wy2 = span_years(wiki_row.get("span", ""))
 
     cricinfo_id = ""
     cricbuzz_id = ""
-    if cs_match and cs_match.get("registry_id"):
-        # lookup in people_by_norm or people_by_unique
-        pass
+    reg_ids = []
     for cand_rec in people_by_norm.get(nk, []):
-        if cand_rec.get("cricinfo"):
+        if cand_rec.get("id"):
+            reg_ids.append(cand_rec["id"])
+        if not cricinfo_id and cand_rec.get("cricinfo"):
             cricinfo_id = cand_rec["cricinfo"]
-        if cand_rec.get("cricbuzz"):
+        if not cricbuzz_id and cand_rec.get("cricbuzz"):
             cricbuzz_id = cand_rec["cricbuzz"]
-        if cricinfo_id:
+
+    cs_match = None
+    # 1. Exact Cricsheet registry identifier match (handles aliases like Wanindu Hasaranga -> PWH de Silva)
+    for rid in reg_ids:
+        rec = cs_by_reg_id.get(rid)
+        if rec and rec["country"] == country:
+            cs_match = rec
             break
+
+    # 2. Exact full normalized name match
+    if not cs_match:
+        for cname, rec in cs_dict.items():
+            if norm_key(cname) == nk and rec["country"] == country:
+                cs_match = rec
+                break
+
+    # 3. Safe (surname, first_initial, country) match with year-span & match-count disambiguation
+    if not cs_match and sur and ini and (sur, ini, country) in cs_by_surname_country:
+        cands = cs_by_surname_country[(sur, ini, country)]
+        overlapping = []
+        for c in cands:
+            cy1, cy2 = span_years(c.get("span", ""))
+            if cy1 <= wy2 + 1 and cy2 >= wy1 - 1:
+                overlapping.append(c)
+        pool = overlapping if overlapping else cands
+        def cand_dist(c):
+            return (
+                abs(c["matches"] - wiki_row["matches"]) * 10
+                + abs(c["runs"] - wiki_row["runs"]) * 0.02
+                + abs(c["wickets"] - wiki_row["wickets"]) * 0.5
+            )
+        cs_match = min(pool, key=cand_dist)
 
     return cs_match, cricinfo_id, cricbuzz_id
 
@@ -653,12 +812,15 @@ def build_format(fmt: str, cs_zip: str, wiki_suffix: str, people_by_unique, peop
     cs_players = parse_cricsheet_zip(cs_zip, fmt)
     wiki_rows = parse_wiki_tables(wiki_suffix) if wiki_suffix else []
 
-    # Index Cricsheet players by (surname, initial, country) and (surname, country)
+    # Index Cricsheet players by registry_id and strictly by (surname, initial, country)
+    cs_by_reg_id = {}
     cs_idx = defaultdict(list)
     for cname, rec in cs_players.items():
+        if rec.get("registry_id"):
+            cs_by_reg_id[rec["registry_id"]] = rec
         sur, ini = surname_and_initial(cname)
-        cs_idx[(sur, ini, rec["country"])].append(rec)
-        cs_idx[(sur, rec["country"])].append(rec)
+        if sur and ini:
+            cs_idx[(sur, ini, rec["country"])].append(rec)
 
     used_cs_names = set()
     final_players = []
@@ -671,22 +833,26 @@ def build_format(fmt: str, cs_zip: str, wiki_suffix: str, people_by_unique, peop
             continue
         seen_name_country.add(key_nc)
 
-        cs_match, ci_id, cb_id = match_cricsheet(wr, cs_players, cs_idx, people_by_norm)
+        cs_match, ci_id, cb_id = match_cricsheet(wr, cs_players, cs_by_reg_id, cs_idx, people_by_norm)
         if cs_match:
             used_cs_names.add(cs_match["name"])
             if cs_match.get("registry_id") and cs_match["registry_id"] in people_by_unique:
                 reg = people_by_unique[cs_match["registry_id"]]
                 ci_id = ci_id or reg.get("cricinfo", "")
                 cb_id = cb_id or reg.get("cricbuzz", "")
-            # Enrich Strike Rate, Economy, and latest year/matches if Cricsheet has more recent data
+            # Enrich Strike Rate, Economy, and fill missing/newer career totals from Cricsheet
             if cs_match["strikeRate"] > 0:
                 wr["strikeRate"] = cs_match["strikeRate"]
             if cs_match["economy"] > 0:
                 wr["economy"] = cs_match["economy"]
-            if cs_match["matches"] > wr["matches"] and fmt == "T20I":
+            if fmt == "T20I" and cs_match["matches"] >= wr["matches"]:
                 wr["matches"] = cs_match["matches"]
                 wr["runs"] = max(wr["runs"], cs_match["runs"])
                 wr["wickets"] = max(wr["wickets"], cs_match["wickets"])
+                if cs_match["battingAvg"] > 0 and wr["battingAvg"] == 0:
+                    wr["battingAvg"] = cs_match["battingAvg"]
+                if cs_match["bowlingAvg"] > 0 and wr["bowlingAvg"] == 0:
+                    wr["bowlingAvg"] = cs_match["bowlingAvg"]
 
         p = {
             "id": f"{fmt.lower()}_{len(final_players)+1:04d}",
