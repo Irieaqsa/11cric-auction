@@ -24,36 +24,33 @@ export const SquadPowerModal: React.FC<Props> = ({ open, onClose, room }) => {
     .sort((a, b) => b.metrics.projectedPoints - a.metrics.projectedPoints);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm md:p-6">
-      <div className="card-surface flex h-[88vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl shadow-2xl">
-        <div className="flex items-center justify-between border-b border-[#262932] bg-[#141519] px-5 py-4">
+    <div className="modal modal-open z-50 bg-black/80 backdrop-blur-sm p-3 md:p-6">
+      <div className="modal-box card-surface flex h-[88vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl p-0 shadow-2xl">
+        <div className="flex items-center justify-between border-b border-white/10 bg-base-200 px-5 py-4">
           <div className="flex items-center gap-2.5">
-            <Trophy className="h-5 w-5 text-[#e8c547]" />
+            <Trophy className="h-5 w-5 text-primary" />
             <div>
-              <h2 className="text-lg font-bold text-white">Squad Standings &amp; XI Power Rankings</h2>
+              <h2 className="font-display text-lg font-bold text-white">Squad Standings &amp; XI Power Rankings</h2>
               <p className="text-xs text-zinc-400">
                 Base XI (OVR × 8) + Tier &amp; High-OVR Star Bonus (S:+120, A:+65, B:+30, C:+10 + OVR&gt;70 scaling) + Balanced XI (requires ≥1 WK &amp; 5+ Bowlers).
               </p>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="rounded-lg border border-[#2c303a] bg-[#1c1e24] p-2 text-zinc-400 hover:text-white"
-          >
+          <button onClick={onClose} className="btn btn-sm btn-square bg-base-300 border-white/10">
             <X className="h-4 w-4" />
           </button>
         </div>
 
         <div className="flex-1 space-y-4 overflow-y-auto p-5">
           {ranked.map(({ team, metrics }, idx) => (
-            <div key={team.id} className="card-elevated rounded-2xl p-4">
+            <div key={team.id} className="card card-elevated rounded-2xl p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <div
                     className={`flex h-9 w-9 items-center justify-center rounded-xl text-sm font-bold font-mono-num ${
                       idx === 0
-                        ? 'bg-[#e8c547] text-[#101113]'
-                        : 'border border-[#2c303a] bg-[#101113] text-zinc-300'
+                        ? 'bg-primary text-primary-content shadow-md shadow-primary/25'
+                        : 'border border-white/10 bg-base-100 text-zinc-300'
                     }`}
                   >
                     #{idx + 1}
@@ -67,9 +64,7 @@ export const SquadPowerModal: React.FC<Props> = ({ open, onClose, room }) => {
                   <div>
                     <div className="flex items-center gap-2">
                       <h3 className="font-bold text-white">{team.name}</h3>
-                      {team.isBot && (
-                        <span className="rounded bg-zinc-700/60 px-1.5 py-0.5 text-[10px] text-zinc-300">AI</span>
-                      )}
+                      {team.isBot && <span className="badge badge-neutral badge-xs">AI</span>}
                     </div>
                     <div className="mt-0.5 flex flex-wrap items-center gap-3 text-xs text-zinc-400">
                       <span>Squad: {team.squad.length}/{room.settings.maxSquadSize}</span>
@@ -82,11 +77,11 @@ export const SquadPowerModal: React.FC<Props> = ({ open, onClose, room }) => {
                 <div className="flex flex-wrap items-center gap-4">
                   <div className="text-right">
                     <div className="text-[11px] uppercase tracking-wider text-zinc-500">Best XI Avg OVR</div>
-                    <div className="text-lg font-bold text-[#71b08c] font-mono-num">{metrics.avgXiOvr}</div>
+                    <div className="text-lg font-bold text-secondary font-mono-num">{metrics.avgXiOvr}</div>
                   </div>
                   <div className="text-right">
                     <div className="text-[11px] uppercase tracking-wider text-zinc-500">Power Score</div>
-                    <div className="flex items-center gap-1 text-lg font-bold text-[#e8c547] font-mono-num">
+                    <div className="flex items-center gap-1 text-lg font-bold text-primary font-mono-num">
                       <Award className="h-4 w-4" />
                       {metrics.projectedPoints.toLocaleString()} pts
                     </div>
@@ -95,28 +90,30 @@ export const SquadPowerModal: React.FC<Props> = ({ open, onClose, room }) => {
               </div>
 
               {/* Score Breakdown Strip */}
-              <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl border border-[#262932] bg-[#121317] p-2.5 text-xs">
-                <div>
-                  <div className="text-[10px] uppercase text-zinc-500">Base XI (OVR×8)</div>
-                  <div className="font-mono-num font-bold text-white">{metrics.baseXiPoints.toLocaleString()} pts</div>
-                </div>
-                <div>
-                  <div className="flex items-center gap-1 text-[10px] uppercase text-zinc-500">
-                    <Sparkles className="h-3 w-3 text-[#e8c547]" /> Tier &amp; OVR Bonus
+              <div className="stats stats-vertical sm:stats-horizontal mt-3 w-full border border-white/10 bg-base-100 rounded-xl">
+                <div className="stat py-2 px-3">
+                  <div className="stat-title text-[10px] uppercase text-zinc-500">Base XI (OVR×8)</div>
+                  <div className="stat-value text-sm font-mono-num text-white">
+                    {metrics.baseXiPoints.toLocaleString()} pts
                   </div>
-                  <div className="font-mono-num font-bold text-[#e8c547]">
+                </div>
+                <div className="stat py-2 px-3">
+                  <div className="stat-title flex items-center gap-1 text-[10px] uppercase text-zinc-500">
+                    <Sparkles className="h-3 w-3 text-primary" /> Tier &amp; OVR Bonus
+                  </div>
+                  <div className="stat-value text-sm font-mono-num text-primary">
                     +{metrics.tierAndOvrBonus.toLocaleString()} pts
                   </div>
                 </div>
-                <div>
-                  <div className="text-[10px] uppercase text-zinc-500">Balance XI Bonus</div>
+                <div className="stat py-2 px-3">
+                  <div className="stat-title text-[10px] uppercase text-zinc-500">Balance XI Bonus</div>
                   <div
-                    className={`font-mono-num font-bold ${
+                    className={`stat-value text-sm font-mono-num ${
                       metrics.balanceBonus >= 120
-                        ? 'text-emerald-400'
+                        ? 'text-success'
                         : metrics.balanceBonus > 0
-                          ? 'text-amber-300'
-                          : 'text-rose-400'
+                          ? 'text-warning'
+                          : 'text-error'
                     }`}
                   >
                     {metrics.balanceBonus >= 0 ? `+${metrics.balanceBonus}` : metrics.balanceBonus} pts
@@ -132,13 +129,13 @@ export const SquadPowerModal: React.FC<Props> = ({ open, onClose, room }) => {
                   </span>
                 ))}
                 {metrics.hasWicketkeeper && metrics.hasFiveBowlers && metrics.roles.BAT >= 3 ? (
-                  <span className="ml-auto flex items-center gap-1 text-xs font-medium text-emerald-400">
+                  <span className="ml-auto flex items-center gap-1 text-xs font-medium text-success">
                     <ShieldCheck className="h-3.5 w-3.5" /> Full Balanced XI (≥1 WK, 5+ Bowlers, ≥3 BAT)
                   </span>
                 ) : (
                   team.squad.length > 0 &&
                   metrics.warnings.length > 0 && (
-                    <span className="ml-auto flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-rose-300">
+                    <span className="ml-auto flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-error">
                       <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                       {metrics.warnings.join(' · ')}
                     </span>
@@ -154,7 +151,7 @@ export const SquadPowerModal: React.FC<Props> = ({ open, onClose, room }) => {
                     return (
                       <div
                         key={s.player.id}
-                        className="flex items-center justify-between rounded-xl border border-[#262932] bg-[#121317] px-3 py-2 text-xs"
+                        className="flex items-center justify-between rounded-xl border border-white/10 bg-base-100 px-3 py-2 text-xs"
                       >
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
@@ -168,11 +165,13 @@ export const SquadPowerModal: React.FC<Props> = ({ open, onClose, room }) => {
                               {s.player.tier} ({s.player.ovr})
                             </span>
                             {starBonus > 0 && (
-                              <span className="text-[10px] font-semibold text-emerald-400">+{starBonus}</span>
+                              <span className="badge badge-success badge-soft badge-xs font-mono-num">
+                                +{starBonus}
+                              </span>
                             )}
                           </div>
                         </div>
-                        <span className="ml-2 shrink-0 font-mono-num font-bold text-[#e8c547]">
+                        <span className="ml-2 shrink-0 font-mono-num font-bold text-primary">
                           {formatLakhs(s.soldPrice)}
                         </span>
                       </div>
@@ -180,7 +179,7 @@ export const SquadPowerModal: React.FC<Props> = ({ open, onClose, room }) => {
                   })}
                 </div>
               ) : (
-                <div className="mt-3 rounded-xl border border-dashed border-[#2b2f38] p-3 text-center text-xs text-zinc-500">
+                <div className="mt-3 rounded-xl border border-dashed border-white/10 p-3 text-center text-xs text-zinc-500">
                   No players drafted yet.
                 </div>
               )}

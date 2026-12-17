@@ -1,9 +1,50 @@
 @import "tailwindcss";
+@plugin "daisyui" {
+  themes: stadium --default;
+}
+
+@plugin "daisyui/theme" {
+  name: "stadium";
+  default: true;
+  prefersdark: true;
+  color-scheme: "dark";
+
+  --color-base-100: #0e1014;
+  --color-base-200: #151820;
+  --color-base-300: #1d212b;
+  --color-base-content: #f3f4f6;
+
+  --color-primary: #e8c547;
+  --color-primary-content: #101113;
+
+  --color-secondary: #71b08c;
+  --color-secondary-content: #0c1711;
+
+  --color-accent: #38bdf8;
+  --color-accent-content: #08151f;
+
+  --color-neutral: #222632;
+  --color-neutral-content: #e5e7eb;
+
+  --color-info: #38bdf8;
+  --color-info-content: #08151f;
+  --color-success: #34d399;
+  --color-success-content: #062118;
+  --color-warning: #fbbf24;
+  --color-warning-content: #1c1303;
+  --color-error: #fb7185;
+  --color-error-content: #22060b;
+
+  --radius-selector: 0.75rem;
+  --radius-field: 0.75rem;
+  --radius-box: 1rem;
+  --border: 1px;
+}
 
 @layer base {
   body {
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
-    background-color: #101113;
+    background-color: #0e1014;
     color: #f3f4f6;
   }
 
@@ -19,23 +60,25 @@
 
 .stadium-glow {
   background:
-    radial-gradient(ellipse 65% 40% at 50% 0%, rgba(232, 197, 71, 0.12), transparent 70%),
-    radial-gradient(circle at 15% 20%, rgba(113, 176, 140, 0.06), transparent 45%),
-    #101113;
+    radial-gradient(ellipse 75% 42% at 50% -5%, rgba(232, 197, 71, 0.14), transparent 68%),
+    radial-gradient(circle at 12% 18%, rgba(113, 176, 140, 0.08), transparent 44%),
+    radial-gradient(circle at 88% 24%, rgba(56, 189, 248, 0.06), transparent 40%),
+    #0e1014;
 }
 
 .gold-gradient {
-  background: linear-gradient(135deg, #f0d060 0%, #e8c547 50%, #cbae52 100%);
+  background: linear-gradient(135deg, #f5d870 0%, #e8c547 52%, #cbae52 100%);
 }
 
 .card-surface {
-  background-color: #16181c;
-  border: 1px solid #262932;
+  background: linear-gradient(180deg, rgba(24, 27, 35, 0.96) 0%, rgba(19, 22, 28, 0.98) 100%);
+  border: 1px solid #262b36;
+  box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.55);
 }
 
 .card-elevated {
-  background-color: #1c1e24;
-  border: 1px solid #2c303a;
+  background: linear-gradient(180deg, #1b1f29 0%, #161922 100%);
+  border: 1px solid #2d3342;
 }
 
 @keyframes floatUp {
@@ -57,18 +100,31 @@
   animation: floatUp 2.1s ease-out forwards;
 }
 
+@keyframes pulseRing {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(251, 113, 133, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 0 8px rgba(251, 113, 133, 0);
+  }
+}
+
+.urgent-pulse {
+  animation: pulseRing 0.9s ease-in-out infinite;
+}
+
 /* Custom subtle scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #141519;
+  background: #12141a;
 }
 ::-webkit-scrollbar-thumb {
-  background: #2f333f;
+  background: #2f3544;
   border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #424858;
+  background: #475066;
 }

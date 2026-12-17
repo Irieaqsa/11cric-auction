@@ -104,14 +104,14 @@ export const TradeModal: React.FC<Props> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm md:p-6">
-      <div className="card-surface flex h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl shadow-2xl">
+    <div className="modal modal-open z-50 bg-black/80 backdrop-blur-sm p-3 md:p-6">
+      <div className="modal-box card-surface flex h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl p-0 shadow-2xl">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#262932] bg-[#141519] px-5 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-base-200 px-5 py-4">
           <div className="flex items-center gap-2.5">
-            <ArrowLeftRight className="h-5 w-5 text-[#e8c547]" />
+            <ArrowLeftRight className="h-5 w-5 text-primary" />
             <div>
-              <h2 className="text-lg font-bold text-white">Franchise Trade Desk (Players + Cash)</h2>
+              <h2 className="font-display text-lg font-bold text-white">Franchise Trade Desk (Players + Cash)</h2>
               <p className="text-xs text-zinc-400">
                 Swap drafted players with desired money to fix squad roles or unlock surplus purse.
               </p>
@@ -120,25 +120,16 @@ export const TradeModal: React.FC<Props> = ({
 
           <div className="flex items-center gap-2">
             {!isTradeStageOpen && canPauseForTrade && (
-              <button
-                onClick={onPauseAuction}
-                className="flex items-center gap-1.5 rounded-xl bg-amber-500/20 border border-amber-400/40 px-3.5 py-2 text-xs font-bold text-amber-300 hover:bg-amber-500/30"
-              >
+              <button onClick={onPauseAuction} className="btn btn-sm btn-warning btn-soft gap-1.5">
                 <Pause className="h-3.5 w-3.5" /> Pause Auction to Trade
               </button>
             )}
             {room.stage === 'PAUSED' && canResumeFromTrade && (
-              <button
-                onClick={onResumeAuction}
-                className="flex items-center gap-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/40 px-3.5 py-2 text-xs font-bold text-emerald-300 hover:bg-emerald-500/30"
-              >
+              <button onClick={onResumeAuction} className="btn btn-sm btn-success btn-soft gap-1.5">
                 <Play className="h-3.5 w-3.5" /> Resume Auction
               </button>
             )}
-            <button
-              onClick={onClose}
-              className="rounded-lg border border-[#2c303a] bg-[#1c1e24] p-2 text-zinc-400 hover:text-white"
-            >
+            <button onClick={onClose} className="btn btn-sm btn-square bg-base-300 border-white/10">
               <X className="h-4 w-4" />
             </button>
           </div>
@@ -146,20 +137,22 @@ export const TradeModal: React.FC<Props> = ({
 
         <div className="flex-1 space-y-5 overflow-y-auto p-5">
           {!isTradeStageOpen && (
-            <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
-              {canPauseForTrade
-                ? 'Auction is live. As Host, click "Pause Auction to Trade" above to freeze the clock and allow trades.'
-                : 'Trades can be proposed when the Host pauses the auction or after the auction ends.'}
+            <div className="alert alert-warning alert-soft rounded-xl py-3 px-4 text-xs">
+              <span>
+                {canPauseForTrade
+                  ? 'Auction is live. As Host, click "Pause Auction to Trade" above to freeze the clock and allow trades.'
+                  : 'Trades can be proposed when the Host pauses the auction or after the auction ends.'}
+              </span>
             </div>
           )}
 
           {/* Propose New Trade */}
           {rivals.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-[#2c303a] p-6 text-center text-xs text-zinc-500">
+            <div className="rounded-xl border border-dashed border-white/10 p-6 text-center text-xs text-zinc-500">
               No other franchises have drafted players to trade with yet.
             </div>
           ) : (
-            <div className="card-elevated rounded-2xl p-4 space-y-4">
+            <div className="card card-elevated rounded-2xl p-4 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="text-sm font-bold text-white">Propose New Trade</div>
                 <div className="flex items-center gap-2">
@@ -170,7 +163,7 @@ export const TradeModal: React.FC<Props> = ({
                       setPartnerId(e.target.value);
                       setRequestedIds([]);
                     }}
-                    className="rounded-xl border border-[#2c303a] bg-[#101113] px-3 py-1.5 text-xs font-semibold text-white"
+                    className="select select-bordered select-sm bg-base-100 border-white/15 text-xs font-semibold"
                   >
                     {rivals.map((r) => (
                       <option key={r.id} value={r.id}>
@@ -184,10 +177,10 @@ export const TradeModal: React.FC<Props> = ({
 
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 {/* My Squad Selection */}
-                <div className="rounded-xl border border-[#262932] bg-[#121317] p-3">
+                <div className="rounded-xl border border-white/10 bg-base-100 p-3">
                   <div className="mb-2 flex items-center justify-between text-xs font-bold text-zinc-300">
                     <span>You Send ({myTeam.name})</span>
-                    <span className="font-mono-num text-[#e8c547]">Purse: {formatLakhs(myTeam.purseRemaining)}</span>
+                    <span className="font-mono-num text-primary">Purse: {formatLakhs(myTeam.purseRemaining)}</span>
                   </div>
                   <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
                     {myTeam.squad.length === 0 ? (
@@ -202,8 +195,8 @@ export const TradeModal: React.FC<Props> = ({
                             onClick={() => toggleId(s.player.id, offeredIds, setOfferedIds)}
                             className={`flex w-full items-center justify-between rounded-lg border px-2.5 py-2 text-left text-xs transition ${
                               checked
-                                ? 'border-[#e8c547] bg-[#e8c547]/15'
-                                : 'border-[#252832] bg-[#171920] hover:border-[#393f4e]'
+                                ? 'border-primary bg-primary/15'
+                                : 'border-white/10 bg-base-200 hover:border-white/25'
                             }`}
                           >
                             <div className="min-w-0">
@@ -219,7 +212,7 @@ export const TradeModal: React.FC<Props> = ({
                                 </span>
                               </div>
                             </div>
-                            <span className="ml-2 font-mono-num font-bold text-[#e8c547]">
+                            <span className="ml-2 font-mono-num font-bold text-primary">
                               {formatLakhs(s.soldPrice)}
                             </span>
                           </button>
@@ -230,10 +223,10 @@ export const TradeModal: React.FC<Props> = ({
                 </div>
 
                 {/* Partner Squad Selection */}
-                <div className="rounded-xl border border-[#262932] bg-[#121317] p-3">
+                <div className="rounded-xl border border-white/10 bg-base-100 p-3">
                   <div className="mb-2 flex items-center justify-between text-xs font-bold text-zinc-300">
                     <span>You Receive ({partner?.name})</span>
-                    <span className="font-mono-num text-emerald-400">
+                    <span className="font-mono-num text-success">
                       Purse: {formatLakhs(partner?.purseRemaining || 0)}
                     </span>
                   </div>
@@ -247,8 +240,8 @@ export const TradeModal: React.FC<Props> = ({
                           onClick={() => toggleId(s.player.id, requestedIds, setRequestedIds)}
                           className={`flex w-full items-center justify-between rounded-lg border px-2.5 py-2 text-left text-xs transition ${
                             checked
-                              ? 'border-emerald-400 bg-emerald-500/15'
-                              : 'border-[#252832] bg-[#171920] hover:border-[#393f4e]'
+                              ? 'border-success bg-success/15'
+                              : 'border-white/10 bg-base-200 hover:border-white/25'
                           }`}
                         >
                           <div className="min-w-0">
@@ -264,7 +257,7 @@ export const TradeModal: React.FC<Props> = ({
                               </span>
                             </div>
                           </div>
-                          <span className="ml-2 font-mono-num font-bold text-[#e8c547]">
+                          <span className="ml-2 font-mono-num font-bold text-primary">
                             {formatLakhs(s.soldPrice)}
                           </span>
                         </button>
@@ -275,15 +268,13 @@ export const TradeModal: React.FC<Props> = ({
               </div>
 
               {/* Cash Adjustment + Note + Send */}
-              <div className="grid grid-cols-1 gap-3 rounded-xl border border-[#262932] bg-[#121317] p-3 md:grid-cols-12 md:items-center">
-                <div className="flex gap-1.5 md:col-span-4">
+              <div className="grid grid-cols-1 gap-3 rounded-xl border border-white/10 bg-base-100 p-3 md:grid-cols-12 md:items-center">
+                <div className="join md:col-span-4">
                   <button
                     type="button"
                     onClick={() => setCashDirection('PAY')}
-                    className={`flex-1 rounded-lg border py-2 text-xs font-bold ${
-                      cashDirection === 'PAY'
-                        ? 'border-[#e8c547] bg-[#e8c547]/15 text-[#f0d060]'
-                        : 'border-[#2c303a] bg-[#181a20] text-zinc-400'
+                    className={`join-item btn btn-xs flex-1 ${
+                      cashDirection === 'PAY' ? 'btn-primary text-primary-content' : 'bg-base-200 border-white/10'
                     }`}
                   >
                     You Pay Cash
@@ -291,10 +282,8 @@ export const TradeModal: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={() => setCashDirection('REQUEST')}
-                    className={`flex-1 rounded-lg border py-2 text-xs font-bold ${
-                      cashDirection === 'REQUEST'
-                        ? 'border-emerald-400 bg-emerald-500/15 text-emerald-300'
-                        : 'border-[#2c303a] bg-[#181a20] text-zinc-400'
+                    className={`join-item btn btn-xs flex-1 ${
+                      cashDirection === 'REQUEST' ? 'btn-success text-success-content' : 'bg-base-200 border-white/10'
                     }`}
                   >
                     You Request Cash
@@ -308,16 +297,16 @@ export const TradeModal: React.FC<Props> = ({
                     step={25}
                     value={cashLakhs}
                     onChange={(e) => setCashLakhs(Math.max(0, Number(e.target.value)))}
-                    className="w-28 rounded-lg border border-[#2c303a] bg-[#101113] px-2.5 py-1.5 text-xs text-white font-mono-num"
+                    className="input input-bordered input-xs w-24 bg-base-200 border-white/15 font-mono-num"
                   />
-                  <span className="text-xs font-bold text-[#e8c547] font-mono-num">{formatLakhs(cashLakhs)}</span>
+                  <span className="text-xs font-bold text-primary font-mono-num">{formatLakhs(cashLakhs)}</span>
                   <div className="flex gap-1">
                     {[0, 100, 300].map((v) => (
                       <button
                         key={v}
                         type="button"
                         onClick={() => setCashLakhs(v)}
-                        className="rounded border border-[#2c303a] bg-[#181a20] px-1.5 py-1 text-[10px] text-zinc-300 hover:text-white"
+                        className="btn btn-xs bg-base-200 border-white/10 text-[10px]"
                       >
                         {v === 0 ? '₹0' : formatLakhs(v)}
                       </button>
@@ -331,13 +320,13 @@ export const TradeModal: React.FC<Props> = ({
                     onChange={(e) => setNote(e.target.value)}
                     placeholder="Optional note..."
                     maxLength={100}
-                    className="w-full rounded-lg border border-[#2c303a] bg-[#101113] px-2.5 py-1.5 text-xs text-white placeholder:text-zinc-500"
+                    className="input input-bordered input-xs w-full bg-base-200 border-white/15"
                   />
                   <button
                     type="button"
                     disabled={!canSend}
                     onClick={handlePropose}
-                    className="gold-gradient shrink-0 rounded-xl px-4 py-2 text-xs font-bold text-[#101113] disabled:opacity-40"
+                    className="btn btn-sm btn-primary shrink-0 font-bold"
                   >
                     Send Offer
                   </button>
@@ -348,13 +337,13 @@ export const TradeModal: React.FC<Props> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
                   <span>
                     After trade → <strong>{myTeam.name}</strong>: {myNewCount}/{room.settings.maxSquadSize} slots ·{' '}
-                    <span className={myNewPurse >= 0 ? 'text-[#e8c547]' : 'text-rose-400'}>
+                    <span className={myNewPurse >= 0 ? 'text-primary' : 'text-error'}>
                       {formatLakhs(myNewPurse)}
                     </span>
                   </span>
                   <span>
                     <strong>{partner.name}</strong>: {partnerNewCount}/{room.settings.maxSquadSize} slots ·{' '}
-                    <span className={partnerNewPurse >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+                    <span className={partnerNewPurse >= 0 ? 'text-success' : 'text-error'}>
                       {formatLakhs(partnerNewPurse)}
                     </span>
                   </span>
@@ -369,7 +358,7 @@ export const TradeModal: React.FC<Props> = ({
               Trade Offers ({room.tradeOffers.length})
             </h3>
             {room.tradeOffers.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-[#262932] p-4 text-center text-xs text-zinc-500">
+              <div className="rounded-xl border border-dashed border-white/10 p-4 text-center text-xs text-zinc-500">
                 No trade offers yet.
               </div>
             ) : (
@@ -381,20 +370,20 @@ export const TradeModal: React.FC<Props> = ({
                   return (
                     <div
                       key={o.id}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#262932] bg-[#14161c] p-3 text-xs"
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-base-100 p-3 text-xs"
                     >
                       <div className="space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-bold text-white">{o.fromTeamName}</span>
-                          <ArrowLeftRight className="h-3.5 w-3.5 text-[#e8c547]" />
+                          <ArrowLeftRight className="h-3.5 w-3.5 text-primary" />
                           <span className="font-bold text-white">{o.toTeamName}</span>
                           <span
-                            className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                            className={`badge badge-xs font-bold ${
                               o.status === 'ACCEPTED'
-                                ? 'bg-emerald-500/20 text-emerald-300'
+                                ? 'badge-success badge-soft'
                                 : o.status === 'PENDING'
-                                  ? 'bg-amber-500/20 text-amber-300'
-                                  : 'bg-zinc-700/60 text-zinc-400'
+                                  ? 'badge-warning badge-soft'
+                                  : 'badge-neutral'
                             }`}
                           >
                             {o.status}
@@ -411,7 +400,7 @@ export const TradeModal: React.FC<Props> = ({
                             .map((id) => findPlayerInfo(o.toTeamId, id)?.name || id)
                             .join(', ') || 'None'}
                           {netToRecip !== 0 && (
-                            <span className="ml-1.5 font-mono-num font-bold text-[#e8c547]">
+                            <span className="ml-1.5 font-mono-num font-bold text-primary">
                               ({netToRecip > 0
                                 ? `+${formatLakhs(netToRecip)} to ${o.toTeamName}`
                                 : `+${formatLakhs(-netToRecip)} to ${o.fromTeamName}`})
@@ -427,23 +416,20 @@ export const TradeModal: React.FC<Props> = ({
                             <>
                               <button
                                 onClick={() => onRespondTrade(o.id, true)}
-                                className="flex items-center gap-1 rounded-lg bg-emerald-500/20 border border-emerald-400/40 px-3 py-1.5 text-xs font-bold text-emerald-300 hover:bg-emerald-500/30"
+                                className="btn btn-xs btn-success btn-soft gap-1"
                               >
                                 <Check className="h-3.5 w-3.5" /> Accept
                               </button>
                               <button
                                 onClick={() => onRespondTrade(o.id, false)}
-                                className="flex items-center gap-1 rounded-lg bg-rose-500/15 border border-rose-500/40 px-3 py-1.5 text-xs font-bold text-rose-300 hover:bg-rose-500/25"
+                                className="btn btn-xs btn-error btn-soft gap-1"
                               >
                                 <XCircle className="h-3.5 w-3.5" /> Reject
                               </button>
                             </>
                           )}
                           {isMine && (
-                            <button
-                              onClick={() => onCancelTrade(o.id)}
-                              className="rounded-lg border border-[#2c303a] px-3 py-1.5 text-xs font-semibold text-zinc-300 hover:text-white"
-                            >
+                            <button onClick={() => onCancelTrade(o.id)} className="btn btn-xs btn-ghost">
                               Cancel
                             </button>
                           )}
