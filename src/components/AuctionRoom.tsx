@@ -132,7 +132,7 @@ export const AuctionRoom: React.FC<Props> = ({
   const [scoutOpen, setScoutOpen] = useState(false);
   const [powerOpen, setPowerOpen] = useState(false);
   const [tradeOpen, setTradeOpen] = useState(false);
-  const [confirmEnd, setConfirmEnd] = useState(false);
+  const [endModalOpen, setEndModalOpen] = useState(false);
 
   const prevBidRef = useRef<{ bid: number; playerId?: string; stage: string }>({
     bid: room.currentBid,
@@ -344,6 +344,17 @@ export const AuctionRoom: React.FC<Props> = ({
               </button>
             )}
 
+            {isHost && room.stage !== 'LOBBY' && room.stage !== 'COMPLETED' && (
+              <button
+                onClick={() => setEndModalOpen(true)}
+                title="End auction early for everyone and show final rankings"
+                className="btn btn-sm btn-error btn-soft text-xs font-bold gap-1.5"
+              >
+                <Flag className="h-3.5 w-3.5" />
+                <span>End Auction</span>
+              </button>
+            )}
+
             <button
               onClick={toggleMute}
               title={muted ? 'Unmute audio' : 'Mute audio'}
@@ -354,10 +365,11 @@ export const AuctionRoom: React.FC<Props> = ({
 
             <button
               onClick={onLeave}
-              title="Leave room"
-              className="btn btn-sm btn-square bg-base-300 border-white/10 hover:border-error/40 hover:text-error"
+              title="Leave room (keeps room active)"
+              className="btn btn-sm bg-base-300 border-white/10 hover:border-error/40 hover:text-error text-xs gap-1.5"
             >
               <LogOut className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Leave</span>
             </button>
           </div>
         </div>
@@ -713,32 +725,12 @@ export const AuctionRoom: React.FC<Props> = ({
                       >
                         <FastForward className="h-3.5 w-3.5" /> Hammer Now
                       </button>
-                      {confirmEnd ? (
-                        <div className="flex items-center gap-1">
-                          <button
-                            onClick={() => {
-                              setConfirmEnd(false);
-                              onEndAuction();
-                            }}
-                            className="btn btn-xs btn-error gap-1"
-                          >
-                            <Flag className="h-3.5 w-3.5" /> Confirm End?
-                          </button>
-                          <button
-                            onClick={() => setConfirmEnd(false)}
-                            className="btn btn-xs btn-ghost text-zinc-400"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          onClick={() => setConfirmEnd(true)}
-                          className="btn btn-xs btn-error btn-soft gap-1"
-                        >
-                          <Flag className="h-3.5 w-3.5" /> End Auction
-                        </button>
-                      )}
+                      <button
+                        onClick={() => setEndModalOpen(true)}
+                        className="btn btn-xs btn-error btn-soft gap-1"
+                      >
+                        <Flag className="h-3.5 w-3.5" /> End Auction
+                      </button>
                     </>
                   )}
                 </div>
@@ -1239,6 +1231,40 @@ export const AuctionRoom: React.FC<Props> = ({
         onRespondTrade={onRespondTrade}
         onCancelTrade={onCancelTrade}
       />
+
+      {endModalOpen && isHost && (
+        <div className="modal modal-open z-50 bg-black/75 backdrop-blur-sm p-4">
+          <div className="modal-box card-elevated w-full max-w-md rounded-2xl p-6 shadow-2xl">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-error/15 text-error border border-error/30">
+                <Flag className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="font-display text-lg font-bold text-white">End Auction Early?</h3>
+                <p className="text-xs text-zinc-400">Host-only action · Applies to all players in {room.roomCode}</p>
+              </div>
+            </div>
+            <p className="mt-4 text-xs leading-relaxed text-zinc-300">
+              This will immediately finish the live auction, skip any player currently on the block, and move every
+              franchise to the <strong>Final Squads, Trade Desk &amp; XI Power Rankings</strong> view.
+            </p>
+            <div className="modal-action mt-5">
+              <button onClick={() => setEndModalOpen(false)} className="btn btn-sm btn-ghost">
+                Keep Bidding
+              </button>
+              <button
+                onClick={() => {
+                  setEndModalOpen(false);
+                  onEndAuction();
+                }}
+                className="btn btn-sm btn-error font-bold gap-1.5"
+              >
+                <Flag className="h-3.5 w-3.5" /> End Auction Now
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
